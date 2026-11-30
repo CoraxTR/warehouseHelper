@@ -207,7 +207,7 @@ func (uc *UseCase) RunSlotPlan(ctx context.Context, now time.Time, capacity int)
 			return fmt.Errorf("план дня: %w", err)
 		}
 	}
-	applyWrites(pairs, writes)
+	uc.applyWrites("план 14:00", pairs, writes)
 	uc.notifyChanges(ctx, uc.replaceRegistry(pairs, now))
 
 	if err := uc.writeSlot(ctx, pairs, plan, now); err != nil {
@@ -326,7 +326,7 @@ func (uc *UseCase) refreshMailing(ctx context.Context, now time.Time, capacity i
 		if err := uc.writer.SetDiscounts(ctx, writes); err != nil {
 			return fmt.Errorf("живое письмо: ТГ-колонка: %w", err)
 		}
-		applyWrites(pairs, writes)
+		uc.applyWrites("план 14:00", pairs, writes)
 	}
 
 	items := digestItems(plan)
@@ -383,7 +383,7 @@ func (uc *UseCase) applyExtras(ctx context.Context, now time.Time, capacity int)
 		if err := uc.writer.SetDiscounts(ctx, extra); err != nil {
 			return fmt.Errorf("финальная сборка: скидка лишним: %w", err)
 		}
-		applyWrites(pairs, extra)
+		uc.applyWrites("финальная сборка 14:45", pairs, extra)
 	}
 	changes := uc.replaceRegistry(pairs, now)
 	if len(changes) > 0 {
@@ -629,7 +629,7 @@ func (uc *UseCase) SkipMailing(ctx context.Context, callbackQueryID string, _, m
 		if err := uc.writer.SetDiscounts(ctx, writes); err != nil {
 			return fmt.Errorf("пропуск рассылки: подъём скидок: %w", err)
 		}
-		applyWrites(pairs, writes)
+		uc.applyWrites("план 14:00", pairs, writes)
 		uc.notifyChanges(ctx, uc.replaceRegistry(pairs, now))
 	}
 

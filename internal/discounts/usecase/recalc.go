@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"strconv"
 	"time"
 
 	"warehouseHelper/internal/discounts"
@@ -94,7 +95,7 @@ func (uc *UseCase) RecalcExpiry(ctx context.Context, now time.Time) error {
 	// проходе, и не отбирает место у более глубокой ступени (03.11.2026).
 	writes = append(writes, permanentWrites(pairs, writes)...)
 
-	if err := uc.writeAndRegister(ctx, pairs, writes); err != nil {
+	if err := uc.writeAndRegister(ctx, "срок", pairs, writes); err != nil {
 		return err
 	}
 
@@ -145,7 +146,7 @@ func (uc *UseCase) RecalcSurplus(ctx context.Context, now time.Time) error {
 	// снятие по дате окончания (05.11.2026).
 	writes = append(writes, permanentWrites(pairs, writes)...)
 
-	if err := uc.writeAndRegister(ctx, pairs, writes); err != nil {
+	if err := uc.writeAndRegister(ctx, "избыток", pairs, writes); err != nil {
 		return err
 	}
 
@@ -252,7 +253,7 @@ func (uc *UseCase) RecalcAffected(ctx context.Context, now time.Time, events map
 	// поэтому постоянные записи тоже режем по затронутым (03.11.2026).
 	writes = append(writes, writesForProducts(permanentWrites(pairs, writes), affected)...)
 
-	return uc.writeAndRegister(ctx, pairs, writes)
+	return uc.writeAndRegister(ctx, "событие стока", pairs, writes)
 }
 
 // writesForProducts — правки только по указанным товарам: событие стока
@@ -787,7 +788,10 @@ func appliedTop(p PairState) int16 {
 // обновляется всегда — окно, очередь и отчёт живут по последнему расчёту, даже
 // если записывать было нечего. Изменения эффективной скидки (реестр сравнивает
 // новый расчёт с предыдущим) уходят людям в общий канал.
-func (uc *UseCase) writeAndRegister(ctx context.Context, pairs []PairState, writes []discounts.DiscountWrite) error {
+//
+// step — чем вызвана правка («срок», «избыток», «событие стока»): уходит в
+// журнал правок и в лог, чтобы на вопрос «кто и когда это поменял» был ответ.
+func (uc *UseCase) writeAndRegister(ctx context.Context, step string, pairs []PairState, writes []discounts.DiscountWrite) error {
 	// Окно ёмкости — граница канала сайта: значения ставятся парам окна, у пар
 	// за окном наше значение снимается, пустое место пары окна заполняется её
 	// кандидатом (window.go).
@@ -798,7 +802,7 @@ func (uc *UseCase) writeAndRegister(ctx context.Context, pairs []PairState, writ
 		}
 	}
 
-	applyWrites(pairs, writes)
+	uc.applyWrites(step, pairs, writes)
 	uc.notifyChanges(ctx, uc.reg.Replace(pairs))
 
 	return nil
@@ -808,7 +812,39 @@ func (uc *UseCase) writeAndRegister(ctx context.Context, pairs []PairState, writ
 // скидка канала — ручная (если она есть, включая 0), иначе записанное значение;
 // снятое значение (nil) убирает и plain, и эффективную. Без этого реестр
 // сравнивал бы новые значения со старыми из БД и не видел бы изменений.
-func applyWrites(pairs []PairState, writes []discounts.DiscountWrite) {
+//
+// Здесь же журнал правок: строка на каждую запись, ДО применения снапшота —
+// иначе «было» уже не узнать. В БД журнала нет (решение владельца 14.09.2026:
+// эпизоды и created_at не заводим), поэтому лог — единственный след правки.
+func (uc *UseCase) applyWrites(step string, pairs []PairState, writes []discounts.DiscountWrite) {
+	if len(writes) == 0 {
+		return
+	}
+
+	// known == false — снапшота пар под рукой нет (путь поста): «было» пишем
+	// как «?», а не как «нет»: неизвестно и «скидки не было» — разные вещи.
+	known := pairs != nil
+	before := make(map[discounts.LotKey]*int16, len(pairs))
+	for i := range pairs {
+		before[pairs[i].Key] = pairs[i].AppliedPlain
+	}
+	for _, w := range writes {
+		key := discounts.LotKey{ProductID: w.ProductID, BestBefore: beginningOfDay(w.BestBefore)}
+		was := "?"
+		if known {
+			was = percentText(before[key])
+		}
+		slog.Info("discounts: правка скидки",
+			"step", step,
+			"product_id", w.ProductID,
+			"best_before", key.BestBefore.Format(time.DateOnly),
+			"was", was,
+			"now", percentText(w.General),
+			"source", w.Source,
+			"owner", w.GeneralOwner,
+		)
+	}
+
 	byKey := make(map[discounts.LotKey]discounts.DiscountWrite, len(writes))
 	for _, w := range writes {
 		byKey[discounts.LotKey{ProductID: w.ProductID, BestBefore: beginningOfDay(w.BestBefore)}] = w
@@ -830,6 +866,15 @@ func applyWrites(pairs []PairState, writes []discounts.DiscountWrite) {
 		// каналом (ТГ) в сообщении складу, а 16:00 берёт его же целью подъёма.
 		pairs[i].TelegramPlain = copyDiscount(w.Telegram)
 	}
+}
+
+// percentText — значение скидки для журнала: «нет» вместо пустого указателя.
+func percentText(v *int16) string {
+	if v == nil {
+		return "нет"
+	}
+
+	return strconv.Itoa(int(*v))
 }
 
 // copyDiscount — своя копия значения скидки: снапшот расчёта не держит
