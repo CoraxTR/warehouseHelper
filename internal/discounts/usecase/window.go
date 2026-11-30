@@ -23,6 +23,7 @@ package usecase
 
 import (
 	"context"
+	"time"
 
 	"warehouseHelper/internal/discounts"
 )
@@ -88,11 +89,17 @@ func (uc *UseCase) windowedWrites(ctx context.Context, pairs []PairState, writes
 	// (инцидент 26.11.2026: в плане 12 позиций, на сайте 9 значений — Фриголар
 	// и Кресуд попали в сохранённое окно в подавленном проходе).
 	entryOK := seeded && uc.entryAllowed(ctx)
-	// Вход закрыт (ТГ-день до 14:45) или это первый проход после старта: пары
-	// окна без значения помечаем «ждёт места». Без метки они попадают в
+	// Ступень по сроку пишется на сайт только в КТ-день (вт/чт/сб) — тем же
+	// календарём, что и плановый пересмотр. Проходы бывают вне расписания
+	// (часовой избыток, первый проход после сна), и без этого гейта вход в окно
+	// обходил календарь лестницы (решение владельца 30.11.2026).
+	now := uc.Now()
+	allowExpiry := expiryDay(beginningOfDay(now))
+	// Вход закрыт (ТГ-день до 14:45) или ступень по сроку сегодня не пишется:
+	// пары окна без значения помечаем «ждёт места». Без метки они попадают в
 	// запомненное окно и навсегда остаются «уже в окне» — скидка не появится
 	// (26.11.2026: в плане 12 позиций, на сайте 9 значений).
-	if !entryOK && seeded {
+	if (!entryOK || !allowExpiry) && seeded {
 		uc.addPending(unvaluedInWindow(pairs, win))
 	}
 	if entryOK || !seeded {
@@ -121,7 +128,14 @@ func (uc *UseCase) windowedWrites(ctx context.Context, pairs []PairState, writes
 	// «входящих» пар стало намного больше, и в актуальных оказались ступени,
 	// которые должны были уйти подписчикам.
 	if entryOK {
-		out = append(out, windowEntryWrites(pairs, win, prevWin, uc.takePending(), seen)...)
+		// Отложенные входы не забираем, когда ступень по сроку сегодня не
+		// пишется: иначе метка «ждёт места» сгорела бы впустую, пара осталась
+		// бы «уже в окне», и значение не записалось бы никогда.
+		var pending map[discounts.LotKey]struct{}
+		if allowExpiry {
+			pending = uc.takePending()
+		}
+		out = append(out, windowEntryWrites(pairs, win, prevWin, pending, seen, now)...)
 	}
 
 	return out
@@ -174,11 +188,18 @@ func ourOwner(owner discounts.Owner) bool {
 }
 
 // windowEntryWrites — пары, вошедшие в окно с прошлого прохода: пустое место
-// заполняется кандидатом дня (ступень по сроку → избыток). День недели и рост
-// остатка значения не имеют — скидка уже «зафиксирована» в день лесенки и ждала
-// места в окне; как только место появилось, сайт получает её, а человек —
-// уведомление из diff реестра.
-func windowEntryWrites(pairs []PairState, win, prevWin, pending, seen map[discounts.LotKey]struct{}) []discounts.DiscountWrite {
+// заполняется кандидатом дня (ступень по сроку → избыток). Рост остатка
+// значения не имеет — скидка уже «зафиксирована» в день лесенки и ждала места в
+// окне; как только место появилось, сайт получает её, а человек — уведомление из
+// diff реестра.
+//
+// now — момент прохода: ступень по сроку впускается только в КТ-день (вт/чт/сб),
+// тем же календарём, что плановый пересмотр. Иначе вход в окно обходил бы
+// расписание: 30.11.2026 (понедельник) проход после сна поставил на сайт 20 %
+// ступени и прислал «Поставить скидку», хотя планового пересмотра в этот день не
+// было (решение владельца 30.11.2026). Избыток — кандидат вне календаря, он
+// пишется всегда.
+func windowEntryWrites(pairs []PairState, win, prevWin, pending, seen map[discounts.LotKey]struct{}, now time.Time) []discounts.DiscountWrite {
 	writes := make([]discounts.DiscountWrite, 0)
 	for _, p := range pairs {
 		if _, ok := win[p.Key]; !ok {
@@ -200,6 +221,9 @@ func windowEntryWrites(pairs []PairState, win, prevWin, pending, seen map[discou
 		percent, owner := basisValue(p)
 		if percent == nil || *percent <= 0 {
 			continue
+		}
+		if owner == discounts.OwnerExpiry && !expiryDay(beginningOfDay(now)) {
+			continue // ступень по сроку на сайте — только в КТ-день
 		}
 		writes = append(writes, valueWrite(p, percent, owner))
 		seen[p.Key] = struct{}{}

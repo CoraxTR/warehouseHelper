@@ -538,7 +538,7 @@ func (uc *UseCase) RunRaise(ctx context.Context, now time.Time) error {
 		// Снапшот реестра должен нести УЖЕ поднятое значение: иначе
 		// уведомление о подъёме не уйдёт, а на следующем часу придёт
 		// ложное «поднимите скидку» (расчёт перечитает БД и увидит рост).
-		applyWrites(pairs, writes)
+		uc.applyWrites("подъём 16:00", pairs, writes)
 	}
 
 	if len(raised) > 0 {

@@ -20,17 +20,31 @@ func TestWindowEntrySilentOnTelegramDay(t *testing.T) {
 	}
 }
 
-// Вне ТГ-дня вход в окно заполняет пустое место сразу.
+// Вне ТГ-дня вход в окно заполняет пустое место сразу — но ступень по сроку
+// только в КТ-день (вт/чт/сб): суббота.
 func TestWindowEntryWritesOutsideTelegramDay(t *testing.T) {
 	sir := entryPair("sir", 12)
 	other := entryPair("other", 20)
 
-	if got := entryCounts(t, weekdayClock(), sir, other); got != 1 {
-		t.Fatalf("вне ТГ-дня правок входа %d, want 1", got)
+	if got := entryCounts(t, ktDayClock(), sir, other); got != 1 {
+		t.Fatalf("в КТ-день правок входа %d, want 1", got)
 	}
 }
 
-// Рестарт больше не теряет вход: окно прошлого прохода лежит в БД, поэтому
+// Среда — не КТ-день: вход в окно ступень по сроку не пишет (решение владельца
+// 30.11.2026: понедельничный проход после сна ставил на сайт ступень, которую
+// план не выбирал).
+func TestWindowEntryExpirySilentOutsideKTDays(t *testing.T) {
+	sir := entryPair("sir", 12)
+	other := entryPair("other", 20)
+
+	if got := entryCounts(t, weekdayClock(), sir, other); got != 0 {
+		t.Fatalf("вне КТ-дней правок входа %d, want 0", got)
+	}
+}
+
+// Рестарт больше не теряет вход (проверяем в КТ-день: вне его ступень по сроку
+// ждёт своего дня): окно прошлого прохода лежит в БД, поэтому
 // пара, вошедшая в окно в момент выката, после перезапуска получает значение
 // (инцидент 26.11.2026 — Сирлойн флэп ждал ступень сутки).
 func TestWindowEntrySurvivesRestart(t *testing.T) {
@@ -40,7 +54,7 @@ func TestWindowEntrySurvivesRestart(t *testing.T) {
 	repo := newFakeDiscountRepo()
 	repo.winKeys, repo.winOK = []discounts.LotKey{other.Key}, true
 
-	uc := NewUseCase(repo, nil, nil, nil, nil, nil, weekdayClock())
+	uc := NewUseCase(repo, nil, nil, nil, nil, nil, ktDayClock())
 	uc.SetWindowCap(12)
 
 	writes := uc.windowedWrites(context.Background(), []PairState{other, sir}, nil)
@@ -60,7 +74,7 @@ func TestWindowEntryFreshInstallSilentThenWorks(t *testing.T) {
 	other := entryPair("other", 20)
 
 	repo := newFakeDiscountRepo()
-	uc := NewUseCase(repo, nil, nil, nil, nil, nil, weekdayClock())
+	uc := NewUseCase(repo, nil, nil, nil, nil, nil, ktDayClock())
 	uc.SetWindowCap(12)
 
 	if writes := uc.windowedWrites(context.Background(), []PairState{other}, nil); len(writes) != 0 {
@@ -129,7 +143,12 @@ func telegramDayClock() func() time.Time {
 	return func() time.Time { return time.Date(2026, time.November, 24, 10, 0, 0, 0, time.UTC) }
 }
 
-// weekdayClock — среда: ТГ-дня нет.
+// ktDayClock — суббота: КТ-день (вт/чт/сб), ТГ-дня нет.
+func ktDayClock() func() time.Time {
+	return func() time.Time { return time.Date(2026, time.November, 28, 10, 0, 0, 0, time.UTC) }
+}
+
+// weekdayClock — среда: ни ТГ-дня, ни КТ-дня.
 func weekdayClock() func() time.Time {
 	return func() time.Time { return time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC) }
 }

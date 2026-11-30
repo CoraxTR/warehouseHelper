@@ -510,6 +510,8 @@ func (uc *UseCase) restoreShopDiscount(ctx context.Context, it discounts.DigestI
 	if err := uc.writer.SetDiscounts(ctx, writes); err != nil {
 		return fmt.Errorf("возврат позиции поста: скидка на сайт: %w", err)
 	}
+	// Пара здесь одна и снапшота пар нет: в журнале «было» будет «?».
+	uc.applyWrites("пост: возврат позиции", nil, writes)
 
 	return nil
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
+
 	"warehouseHelper/internal/discounts"
 )
 
@@ -69,40 +71,56 @@ func TestWindowExpiryWritesOnlyWindowPairs(t *testing.T) {
 	}
 }
 
-// Пара ВОШЛА в окно не в КТ-день: сайт получает её ступень сразу (скидка
-// «зафиксирована» в день лесенки и ждала места), человек — уведомление.
-func TestWindowEntryOutsideExpiryDayWritesAndNotifies(t *testing.T) {
-	now := recalcNow(9) // среда: не КТ-день, не ТГ-день
-	h := newRecalcHarness(now,
+// Пара ВОШЛА в окно вне КТ-дня: ступень по сроку на сайт не пишется и
+// уведомления нет — она ждёт своего КТ-дня (решение владельца 30.11.2026:
+// проход после сна поставил ступень в понедельник, которого план не выбирал).
+// В КТ-день того же процесса пара получает значение и «Поставить скидку».
+func TestWindowEntryExpiryWaitsForKTTag(t *testing.T) {
+	now := recalcNow(9) // среда: не КТ-день и не ТГ-день
+	repo := newFakeDiscountRepo(
 		lotInput("a", "Ближний", day(11), 10, shelfLifeInput(26)),
 		lotInput("b", "Дальний", day(13), 10, shelfLifeInput(26)),
 	)
-	h.uc.SetWindowCap(1)
+	writer := &fakeDiscountWriter{repo: repo}
+	tasks := &fakeTaskOpener{}
+	// Часы — переменная теста: харнесс держит замыкание, и «наступающая
+	// суббота» — тот же процесс, а не перезапуск.
+	uc := NewUseCase(repo, &fakeTurnover{}, writer, &fakeCommonNotifier{}, tasks, nil,
+		func() time.Time { return now })
+	uc.SetWindowCap(1)
 
 	// Первый проход — база сравнения и окно {a}: значения не пишутся.
-	if err := h.uc.RecalcSurplus(context.Background(), now); err != nil {
+	if err := uc.RecalcSurplus(context.Background(), now); err != nil {
 		t.Fatalf("часовой пересчёт (наполнение): %v", err)
 	}
-	h.writer.batches, h.tasks.texts = nil, nil
+	writer.batches, tasks.texts = nil, nil
 
-	// Ближний лот распродан: пара ушла из снапшота, место в окне освободилось.
-	h.repo.inputs = h.repo.inputs[1:]
-	if err := h.uc.RecalcSurplus(context.Background(), now); err != nil {
-		t.Fatalf("часовой пересчёт (вход в окно): %v", err)
+	// Ближний лот распродан: место в окне освободилось, пара b вошла.
+	repo.inputs = repo.inputs[1:]
+	if err := uc.RecalcSurplus(context.Background(), now); err != nil {
+		t.Fatalf("часовой пересчёт (среда): %v", err)
+	}
+	if writes := flatWrites(writer.batches); len(writes) != 0 {
+		t.Fatalf("вне КТ-дней правок %d, want 0: %+v", len(writes), writes)
+	}
+	if hasTask(tasks.texts, "Поставить скидку") {
+		t.Fatalf("уведомление вне КТ-дня: %v", tasks.texts)
 	}
 
-	writes := flatWrites(h.batches())
-	if len(writes) != 1 {
-		t.Fatalf("правок %d, want 1 (ступень вошедшей в окно пары): %+v", len(writes), writes)
+	// Суббота: пара ждала места — вход записывается, человек получает задачу.
+	now = recalcNow(12)
+	if err := uc.RecalcSurplus(context.Background(), now); err != nil {
+		t.Fatalf("часовой пересчёт (суббота): %v", err)
 	}
-	if writes[0].ProductID != "b" || writes[0].General == nil {
-		t.Fatalf("правка %+v, want значение пары b: вход в окно даёт ступень", writes[0])
+	writes := flatWrites(writer.batches)
+	if len(writes) != 1 || writes[0].ProductID != "b" || writes[0].General == nil {
+		t.Fatalf("правки %+v, want значение пары b в КТ-день", writes)
 	}
 	if writes[0].GeneralOwner != discounts.OwnerExpiry.String() {
 		t.Errorf("владелец %q, want %q", writes[0].GeneralOwner, discounts.OwnerExpiry.String())
 	}
-	if !hasTask(h.tasks.texts, "Поставить скидку") {
-		t.Errorf("уведомления нет: %v, want «Поставить скидку» на вошедшую в окно позицию", h.tasks.texts)
+	if !hasTask(tasks.texts, "Поставить скидку") {
+		t.Errorf("уведомления нет: %v, want «Поставить скидку» в КТ-день", tasks.texts)
 	}
 }
 
