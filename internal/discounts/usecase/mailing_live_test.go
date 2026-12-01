@@ -11,6 +11,25 @@ import (
 
 // ---- окно 14:45–15:00: дельты по снимку блока ----
 
+// Дубль лота в плане не валит письмо: одна карточка на лот, вторая запись
+// отбрасывается (инцидент 01.12.2026 — пара с избытком и ступенью 10 % попала в
+// план дважды, сборка 14:45 падала на PK истории, фото и пост 15:00 сорваны).
+func TestDigestItemsDeduplicatesLots(t *testing.T) {
+	p := PairState{ProductID: "p1", Name: "Томагавк", BestBefore: day(6), Qty: 5}
+	plan := dayPlan{slot: []slotPosition{
+		{pair: p, percent: slotBasePercent, reason: discounts.ReasonExpiry, writeTelegram: true},
+		{pair: p, percent: slotBasePercent, reason: discounts.ReasonSurplus, writeTelegram: true},
+	}}
+
+	items := digestItems(plan)
+	if len(items) != 1 {
+		t.Fatalf("позиций в письме %d, want 1: дубль лота не отброшен", len(items))
+	}
+	if items[0].ProductID != "p1" || items[0].Reason != discounts.ReasonExpiry {
+		t.Errorf("оставлена не первая позиция: %+v", items[0])
+	}
+}
+
 // Сценарии владельца по хлебу (5 шт до ближнего срока + 1 шт до дальнего):
 // пересчёта избытка в окне нет, есть только дельты остатка группы. Ближний блок
 // забирает объём первым, поэтому обрезка идёт с дальнего конца.

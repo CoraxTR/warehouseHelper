@@ -244,6 +244,16 @@ func (uc *UseCase) RecalcAffected(ctx context.Context, now time.Time, events map
 	// среда, подбор соуса, «Поставить скидку 40%» без повода).
 	if !isTelegramDay(now) {
 		writes = append(writes, writesForProducts(expiryWritesOnEmpty(pairs, grown), affected)...)
+	} else {
+		// В ТГ-дни ступень по сроку событием не двигается (правило 24.09.2026:
+		// до подъёма 16:00 действуют старые значения), но ВОЗВРАТ скидки,
+		// снятой вместе с проданным лотом, — не подъём: паре возвращается то
+		// значение, что стояло до продажи, и люди получают задачу «поставить
+		// скидку». Иначе расформирование заказа оставляло товар на сайте без
+		// скидки до следующего КТ-дня (инцидент 01.12.2026: рибай Wagyu
+		// Мираторг продали со скидкой, позицию в заказе заменили, лот вернулся
+		// в остатки — уведомления не было).
+		writes = append(writes, writesForProducts(restoreWrites(pairs, grown, uc.reg.LastKnown), affected)...)
 	}
 	// Снятие по запрету менеджера — тоже только по товару события: ручную 0
 	// ставят через страницу «Сроки», а её запись дёргает пересчёт товара.
@@ -346,6 +356,39 @@ func expiryWritesOnEmpty(pairs []PairState, grown map[string]grownSet) []discoun
 		}
 	}
 	return expiryWrites(empty)
+}
+
+// restoreWrites — возврат скидки паре, чей лот вернулся в остатки в ТГ-день:
+// тем же значением, что стояло до продажи. Скидка ушла не по основанию, а
+// вместе со строкой product_stock (PickStock удаляет списанный до нуля лот), и
+// ждать рассылки ей незачем: пост обещает подписчикам одну скидку, сайт без неё
+// — покупателю другую. Поднятием это не считается (правило 24.09.2026 запрещает
+// именно подъём до ступени дня раньше плана), поэтому значение берётся из
+// памяти реестра (Registry.LastKnown), а не из лестницы.
+//
+// Условия те же, что у expiryWritesOnEmpty: пустое место у пары, её собственный
+// рост остатка событием и незамороженная пара. Автоматику понижений здесь нет —
+// значение ровно то, что было.
+func restoreWrites(pairs []PairState, grown map[string]grownSet, lastKnown func(discounts.LotKey) (int16, discounts.Source, bool)) []discounts.DiscountWrite {
+	writes := make([]discounts.DiscountWrite, 0, len(pairs))
+	for _, p := range pairs {
+		if p.Frozen() || appliedTop(p) != 0 || !pairGrown(grown, p) {
+			continue
+		}
+		percent, src, ok := lastKnown(p.Key)
+		if !ok || percent <= 0 {
+			continue
+		}
+		writes = append(writes, discounts.DiscountWrite{
+			ProductID:    p.ProductID,
+			BestBefore:   p.BestBefore,
+			General:      &percent,
+			Telegram:     p.TelegramPlain, // ТГ-колонку ведёт ТГ-день, не затираем
+			Source:       src.String(),
+			GeneralOwner: ownerForReason(src.String()).String(),
+		})
+	}
+	return writes
 }
 
 // ownerWrites — правки расчёта по значениям, которые поставил движок (решение

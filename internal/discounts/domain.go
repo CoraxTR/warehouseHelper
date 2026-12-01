@@ -433,6 +433,14 @@ type Input struct {
 	// TelegramOwner — владелец стоящего значения ТГ-колонки
 	// (product_stock.discount_telegram_owner): её пишет ТГ-день → "escalation".
 	TelegramOwner string
+	// TelegramPosted — лот есть в ОПУБЛИКОВАННОЙ рассылке сегодняшнего ТГ-дня
+	// (discount_telegram_digest.shop_message_id <> 0, пост чата скидок уже
+	// отправлен). План 14:00 пишет ТГ-колонку заранее, поэтому значение
+	// колонки само по себе «у подписчиков» не значит: до публикации отчёт по
+	// факту (AppliedRow) печатает скидку канала сайта (жалоба владельца
+	// 01.12.2026: в дайджесте после 14:00 стояли (ТГ) со скидкой, которая ещё
+	// только будет).
+	TelegramPosted bool
 
 	// Постоянная скидка поставщика (products.permanent_discount /
 	// permanent_discount_until, решение владельца 03.11.2026): пол канала сайта

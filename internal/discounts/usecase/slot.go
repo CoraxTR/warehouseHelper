@@ -365,6 +365,13 @@ func pickFill(pairs []PairState, slot []slotPosition, prev map[discounts.LotKey]
 		base = base[:limit]
 	}
 	out = append(out, base...)
+	for _, s := range base {
+		// Помечаем занятое: иначе та же пара (ступень ровно 10 % и раскладка
+		// избытка) попадёт второй раз в блоке 2, и сборка письма упадёт на
+		// уникальном ключе истории позиций (инцидент 01.12.2026: 14:45 не
+		// собралось, фото не запрошены, пост 15:00 сорван).
+		used[s.pair.Key] = struct{}{}
+	}
 	if len(out) >= limit {
 		return out
 	}
@@ -394,6 +401,7 @@ func pickFill(pairs []PairState, slot []slotPosition, prev map[discounts.LotKey]
 			planQty:       &planQty,
 			writeTelegram: true,
 		})
+		used[sale.pair.Key] = struct{}{}
 	}
 	return out
 }

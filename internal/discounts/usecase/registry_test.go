@@ -56,10 +56,16 @@ func appliedOpt(v int16) func(*PairState) {
 	return func(p *PairState) { p.Applied = &v }
 }
 
-// telegramOpt — скидка, которая стоит в ТГ-колонке: позиция рассылки ТГ-дня
-// (с 14:00 до подъёма сайта в 16:00).
+// telegramOpt — скидка, которая стоит в ТГ-колонке: план рассылки ТГ-дня,
+// записанный в 14:00 (значение позиции поста).
 func telegramOpt(v int16) func(*PairState) {
 	return func(p *PairState) { p.TelegramPlain = &v }
+}
+
+// postedOpt — рассылка ТГ-дня уже опубликована (пост в чате скидок, 15:00):
+// только с этого момента значение ТГ-колонки печатается отчётом по факту.
+func postedOpt() func(*PairState) {
+	return func(p *PairState) { p.TelegramPosted = true }
 }
 
 // sourceOpt — метка источника стоящего значения (product_stock.discount_source):

@@ -105,11 +105,20 @@ func lotDataFromPairs(pairs []PairState) map[discounts.LotKey]lotData {
 // идёт: печатать «0 шт.» нечего.
 func digestItems(plan dayPlan) []discounts.DigestItem {
 	items := make([]discounts.DigestItem, 0, len(plan.slot))
+	seen := make(map[discounts.LotKey]struct{}, len(plan.slot))
 	for _, s := range plan.slot {
 		block := mailingQty(s)
 		if block <= 0 {
 			continue
 		}
+		// Одна карточка на лот: дубль в плане не должен валить письмо — на
+		// уникальном ключе истории позиций падала вся сборка 14:45, а с ней
+		// запросы фото и пост 15:00 (инцидент 01.12.2026).
+		key := lotKey(s.pair.ProductID, s.pair.BestBefore)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
 		items = append(items, discounts.DigestItem{
 			ProductID:  s.pair.ProductID,
 			BestBefore: s.pair.BestBefore,

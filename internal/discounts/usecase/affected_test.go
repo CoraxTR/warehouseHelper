@@ -110,6 +110,66 @@ func TestRecalcAffectedTelegramDayKeepsExpiryStill(t *testing.T) {
 	}
 }
 
+// Возврат скидки в ТГ-день: товар продали до нуля (сток удалил строку лота
+// вместе со скидкой), затем расформировали заказ — лот вернулся в остатки.
+// Ступень по сроку событием в ТГ-дни не ставится, но скидку, снятую вместе с
+// лотом, событие обязано вернуть тем же значением: иначе сайт стоит без скидки,
+// пока пост обещает её подписчикам (инцидент 01.12.2026, рибай Wagyu Мираторг).
+// Ставится ПРЕЖНЕЕ значение, а не сегодняшняя ступень (20 против 40).
+func TestRecalcAffectedTelegramDayRestoresDiscountAfterSale(t *testing.T) {
+	now := day(1).Add(8 * time.Hour) // вторник, 08:00 — ТГ-день
+	if !isTelegramDay(now) {
+		t.Fatalf("тест требует ТГ-день, а %s — не он", now.Weekday())
+	}
+	twenty := int16(20)
+	h := newRecalcHarness(now,
+		lotInput("p-ribeye", "Рибай Wagyu Мираторг", day(5), 3, shelfLifeInput(30), plainInput(twenty)),
+	)
+	ctx := context.Background()
+
+	// Наполняем реестр: скидка 20 уже стоит у пары (первый снапшот уведомлений
+	// не даёт — как и после старта процесса).
+	if err := h.uc.RecalcSurplus(ctx, now); err != nil {
+		t.Fatalf("RecalcSurplus (наполнение): %v", err)
+	}
+	h.tasks.texts, h.tasks.tries = nil, nil
+
+	// Продажа до нуля: сток удаляет строку product_stock вместе со скидкой.
+	h.repo.inputs = nil
+	if err := h.uc.RecalcSurplus(ctx, now); err != nil {
+		t.Fatalf("RecalcSurplus (продажа): %v", err)
+	}
+	h.tasks.texts, h.tasks.tries = nil, nil
+
+	// Расформирование вернуло лот в остатки: остаток вырос, скидки у пары нет
+	// (строка новая — прежнее значение живёт только в памяти реестра).
+	h.repo.inputs = []discounts.Input{
+		lotInput("p-ribeye", "Рибай Wagyu Мираторг", day(5), 3, shelfLifeInput(30)),
+	}
+	h.uc.MarkGrown("p-ribeye", day(5))
+	h.uc.runSteps(ctx, affectedSchedule())
+
+	var restored *discounts.DiscountWrite
+	for _, batch := range h.batches() {
+		for i := range batch {
+			if batch[i].ProductID == "p-ribeye" {
+				restored = &batch[i]
+			}
+		}
+	}
+	if restored == nil {
+		t.Fatalf("батчи записи: %+v, ожидалась правка возврата скидки", h.batches())
+	}
+	if restored.General == nil || *restored.General != 20 {
+		t.Fatalf("возврат скидки: %+v, ожидалось прежнее значение 20 (не ступень 40)", restored)
+	}
+
+	want := []string{"Поставить скидку 20% на Рибай Wagyu Мираторг сроки до: " + day(5).Format(notifyLayout)}
+	if !reflect.DeepEqual(h.tasks.texts, want) {
+		t.Errorf("уведомления %q, want %q", h.tasks.texts, want)
+	}
+}
+
 // Тот же проход, но лот товара без событий: его ступень НЕ пишется — правило
 // «вне КТ-дней лестница не пересматривается» осталось для остального окна,
 // исключение — только помеченные товары.

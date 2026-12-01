@@ -34,13 +34,28 @@ const discountInputColumns = `
 
 // discountInputQuery — снапшот целиком: лоты стока с товарными признаками.
 //
+// Последняя колонка — «лот в опубликованной сегодня рассылке»: план 14:00 пишет
+// ТГ-колонку заранее, а фактом для отчёта значение становится только с постом
+// (shop_message_id <> 0). $1 — день плана, $2 — канал рассылки (chat_kind).
+//
 // Оборота здесь НЕТ намеренно: это данные модуля средних продаж, и расчёт
 // получает их его методами (шов Turnover: RefreshCurrent для кандидатов,
 // Averages для остальных) — читать чужие таблицы своим SQL модуль скидок не
 // должен. От products берём только товарный признак периода (track_weekly →
 // дни периода: недельный ряд 7, месячный 30), сам оборот — не отсюда.
 const discountInputQuery = `
-    SELECT ` + discountInputColumns + `
+    SELECT ` + discountInputColumns + `,
+        EXISTS (
+            SELECT 1
+            FROM discount_telegram_digest_item i
+            JOIN discount_telegram_digest d ON d.id = i.digest_id
+            WHERE d.chat_kind = $2
+              AND d.planned_at = $1::date
+              AND d.shop_message_id IS NOT NULL
+              AND d.shop_message_id <> 0
+              AND i.product_id = s.product_id
+              AND i.best_before = s.best_before
+        )
     FROM product_stock s
     JOIN products p ON p.id = s.product_id
     ORDER BY s.product_id, s.best_before`
@@ -93,14 +108,13 @@ const prevSentDigestSQL = `
 // признаками из products. Оборот в снапшот не входит — расчёт берёт его
 // методами модуля средних продаж (шов Turnover).
 //
-// today — локальная дата склада (начало дня расчёта): шов её принимает (по ней
-// расчёт обнуляет день и помечает сбой в журнале), но в самом запросе параметров
-// больше нет — окон оборота в снапшоте не осталось.
+// today — локальная дата склада (начало дня расчёта): по ней считается и флаг
+// «лот в опубликованной сегодня рассылке» (день плана ТГ-слота).
 //
 // Фильтров по количеству нет: обнулённые лоты сток удаляет сам (DELETE в
 // ReplaceStockLots), а что делать с нулём остатка, решает расчёт.
 func (pg *PGClient) LoadDiscountInput(ctx context.Context, today time.Time) ([]discounts.Input, error) {
-	rows, err := pg.Pool.Query(ctx, discountInputQuery)
+	rows, err := pg.Pool.Query(ctx, discountInputQuery, today, discounts.ChatWarehouse)
 	if err != nil {
 		return nil, fmt.Errorf("load discount input %s: %w", today.Format(time.DateOnly), err)
 	}
@@ -149,6 +163,7 @@ func scanDiscountInput(row pgx.Row) (discounts.Input, error) {
 		&in.BestBefore, &in.Qty,
 		&in.GeneralPlain, &in.TelegramPlain, &in.GeneralManual, &in.TelegramManual, &discountSource,
 		&generalOwner, &telegramOwner, &in.Permanent, &permanentUntil,
+		&in.TelegramPosted,
 	); err != nil {
 		return discounts.Input{}, fmt.Errorf("scan discount input: %w", err)
 	}
@@ -224,10 +239,19 @@ func (pg *PGClient) SaveDigest(ctx context.Context, d discounts.DigestRecord, it
 }
 
 // checkDigestItems проверяет позиции против CHECK-констрейнтов БД: причина —
-// одна из Reason* (слова совпадают с Source.String()), скидка — 0..100.
-// Порядок позиций не важен; дубли лотов PK отсечёт сам, отдельной ошибки нет.
+// одна из Reason* (слова совпадают с Source.String()), скидка — 0..100, лот
+// встречается в списке один раз: ключ строки истории — (product_id, best_before).
 func checkDigestItems(items []discounts.DigestItem) error {
+	seen := make(map[discounts.LotKey]struct{}, len(items))
 	for _, it := range items {
+		// Ключ строки истории — (product_id, best_before): дубль валил INSERT
+		// сырой ошибкой Postgres 23505 вместо понятной причины (01.12.2026).
+		key := discounts.LotKey{ProductID: it.ProductID, BestBefore: it.BestBefore}
+		if _, ok := seen[key]; ok {
+			return fmt.Errorf("%w: лот %s %s встречается дважды",
+				discounts.ErrBadDigestItem, it.ProductID, it.BestBefore.Format(time.DateOnly))
+		}
+		seen[key] = struct{}{}
 		switch it.Reason {
 		case discounts.ReasonManual, discounts.ReasonExpiry, discounts.ReasonSurplus:
 		default:
