@@ -239,10 +239,19 @@ func (pg *PGClient) SaveDigest(ctx context.Context, d discounts.DigestRecord, it
 }
 
 // checkDigestItems проверяет позиции против CHECK-констрейнтов БД: причина —
-// одна из Reason* (слова совпадают с Source.String()), скидка — 0..100.
-// Порядок позиций не важен; дубли лотов PK отсечёт сам, отдельной ошибки нет.
+// одна из Reason* (слова совпадают с Source.String()), скидка — 0..100, лот
+// встречается в списке один раз: ключ строки истории — (product_id, best_before).
 func checkDigestItems(items []discounts.DigestItem) error {
+	seen := make(map[discounts.LotKey]struct{}, len(items))
 	for _, it := range items {
+		// Ключ строки истории — (product_id, best_before): дубль валил INSERT
+		// сырой ошибкой Postgres 23505 вместо понятной причины (01.12.2026).
+		key := discounts.LotKey{ProductID: it.ProductID, BestBefore: it.BestBefore}
+		if _, ok := seen[key]; ok {
+			return fmt.Errorf("%w: лот %s %s встречается дважды",
+				discounts.ErrBadDigestItem, it.ProductID, it.BestBefore.Format(time.DateOnly))
+		}
+		seen[key] = struct{}{}
 		switch it.Reason {
 		case discounts.ReasonManual, discounts.ReasonExpiry, discounts.ReasonSurplus:
 		default:

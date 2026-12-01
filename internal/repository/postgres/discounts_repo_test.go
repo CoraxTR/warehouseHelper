@@ -203,6 +203,20 @@ func TestCountColumns(t *testing.T) {
 	}
 }
 
+// TestCheckDigestItemsRejectsDuplicateLot — лот в списке позиций один раз:
+// дубль раньше валил INSERT сырой ошибкой Postgres 23505 (01.12.2026).
+func TestCheckDigestItemsRejectsDuplicateLot(t *testing.T) {
+	bb := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
+	items := []discounts.DigestItem{
+		{ProductID: "p1", BestBefore: bb, Percent: 10, Reason: discounts.ReasonExpiry},
+		{ProductID: "p1", BestBefore: bb, Percent: 20, Reason: discounts.ReasonSurplus},
+	}
+	err := checkDigestItems(items)
+	if !errors.Is(err, discounts.ErrBadDigestItem) {
+		t.Fatalf("checkDigestItems: %v, want ErrBadDigestItem", err)
+	}
+}
+
 // TestDiscountInputQueryHasNoTurnoverJoins — оборота в снапшоте входа нет: это
 // данные модуля средних продаж, и расчёт берёт их его же методами (шов Turnover).
 // Ни LATERAL-джойнов к таблицам оборота, ни окон оборота быть не должно: дни
