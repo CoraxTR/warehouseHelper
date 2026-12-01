@@ -90,6 +90,11 @@ type PairState struct {
 	GeneralOwner  discounts.Owner
 	TelegramOwner discounts.Owner
 	TelegramPlain *int16 // план ТГ-колонки: её пишет только ТГ-день (14:00/16:00)
+	// TelegramPosted — лот попал в ОПУБЛИКОВАННУЮ рассылку сегодняшнего ТГ-дня
+	// (пост чата скидок уже у подписчиков, см. discounts.Input.TelegramPosted).
+	// По нему AppliedRow решает, показывать ли значение рассылки: записанная
+	// планом ТГ-колонка до поста будущим не хвастается.
+	TelegramPosted bool
 	// TelegramManual — ручная скидка ТГ-канала: метка «ТГ» важнее plain — так же,
 	// как ручная сайта важнее его plain-колонки.
 	TelegramManual *int16
@@ -195,15 +200,18 @@ func (p PairState) Row() discounts.Row {
 
 // AppliedRow — строка отчёта ПО ФАКТУ: что стоит в каналах пары сейчас. Ею
 // собран дайджест (09:00 и /discounts): скидка дня, которая встанет только с
-// планом 14:00, в отчёт не попадает — до 14:00 менеджеры по продажам видят
+// планом 14:00, в отчёт не попадает — до рассылки менеджеры по продажам видят
 // скидки вчерашнего дня, новые встают вместе с рассылкой (решение владельца
 // 29.09.2026). Динамика дня при этом цела: план слота и уведомления считаются по
 // кандидатам (Desired), а не по этой строке.
 //
 // Значение: скидка, которая действует СЕЙЧАС. Действует она из ТГ-колонки, если
-// её значение выше скидки сайта (позиция рассылки: с 14:00 до подъёма 16:00) —
-// тогда строка печатается значением рассылки; иначе — скидкой канала сайта как
-// она стоит в БД (ручная важнее plain).
+// лот уже в ОПУБЛИКОВАННОЙ рассылке (post у подписчиков, TelegramPosted) и её
+// значение выше скидки сайта (позиция рассылки: до подъёма 16:00) — тогда строка
+// печатается значением рассылки; иначе — скидкой канала сайта как она стоит в
+// БД (ручная важнее plain). Запись ТГ-колонки планом 14:00 сама по себе фактом не
+// считается: до поста 15:00 это будущая скидка (жалоба владельца 01.12.2026 —
+// в дайджесте после 14:00 стояли (ТГ) с ещё не действующей скидкой).
 func (p PairState) AppliedRow() discounts.Row {
 	percent, src := p.appliedValue()
 	if p.telegramMailed() {
@@ -213,12 +221,26 @@ func (p PairState) AppliedRow() discounts.Row {
 	return p.rowWith(percent, src)
 }
 
-// telegramMailed — значение рассылки уже у подписчиков: ТГ-колонку пишет план
-// 14:00 (slot.go, writeTelegram). Ручная ТГ, поставленная до рассылки, в отчёт
-// по факту не попадает: сайт её ещё не видел, он получит её подъёмом 16:00
-// (решение владельца 24.09.2026, доработка 26.11.2026 — раньше хватало одного
-// «выше сайта», и 40 % ручной ТГ светились в актуальных с утра).
+// telegramMailed — значение рассылки уже у подписчиков: лот попал в
+// ОПУБЛИКОВАННУЮ рассылку ТГ-дня (TelegramPosted — shop_message_id поста
+// заполнен). Ручная ТГ, поставленная до рассылки, в отчёт по факту не попадает:
+// сайт её ещё не видел, он получит её подъёмом 16:00 (решение владельца
+// 24.09.2026, доработка 26.11.2026 — раньше хватало одного «выше сайта», и 40 %
+// ручной ТГ светились в актуальных с утра; 01.12.2026 — раньше хватало
+// записанной планом ТГ-колонки, и план 14:00 светился до поста).
 func (p PairState) telegramMailed() bool {
+	if !p.TelegramPosted {
+		return false
+	}
+
+	return p.telegramPlanned()
+}
+
+// telegramPlanned — ТГ-колонка держит значение выше сайта: в ней план ТГ-дня,
+// записанный в 14:00. Это «что в работе», а не «что уже у подписчиков»: окно
+// ёмкости и очередь допродажи считаются по нему (windowRows), отчёт по факту —
+// по telegramMailed (публикация поста).
+func (p PairState) telegramPlanned() bool {
 	if !p.telegramAboveSite() {
 		return false
 	}
@@ -288,6 +310,20 @@ func (p PairState) rowWith(percent *int16, src discounts.Source) discounts.Row {
 	}
 
 	return row
+}
+
+// windowRow — строка пары для окна ёмкости и очереди допродажи: «что в работе».
+// От AppliedRow отличается тем, что значение ТГ-колонки, записанное планом
+// 14:00, здесь видно сразу: позиция рассылки занимает место в окне с плана, а
+// не с публикации поста (решение владельца 24.09.2026 — за окно отвечает «что в
+// работе», за отчёт по факту — AppliedRow).
+func (p PairState) windowRow() discounts.Row {
+	percent, src := p.appliedValue()
+	if p.telegramPlanned() {
+		percent, src = p.telegramValue(), p.telegramSource()
+	}
+
+	return p.rowWith(percent, src)
 }
 
 // appliedValue — скидка канала сайта как она стоит в БД: эффективное значение
@@ -460,31 +496,32 @@ func evaluatePair(in discounts.Input, cumQty int64, rates map[string]float64, da
 	hasRate := rate > 0
 
 	p := PairState{
-		Key:           discounts.LotKey{ProductID: in.ProductID, BestBefore: beginningOfDay(in.BestBefore)},
-		ProductID:     in.ProductID,
-		Name:          in.Name,
-		GroupName:     in.GroupName,
-		ShortList:     in.ShortList,
-		BestBefore:    in.BestBefore,
-		DaysLeft:      daysLeft,
-		ShelfLife:     in.ShelfLife,
-		Qty:           in.Qty,
-		UOM:           in.UOM,
-		SalePrice:     in.SalePrice,
-		SiteURL:       in.SiteURL,
-		CumQty:        cumQty,
-		Turnover:      turnover,
-		PeriodDays:    periodDays,
-		Rate:          rate,
-		HasRate:       hasRate,
-		Manual:        manualDiscount(in.GeneralManual),
-		Permanent:     in.PermanentActive(day),
-		Applied:       effectiveDiscount(in.GeneralManual, in.GeneralPlain),
-		AppliedPlain:  positiveDiscount(in.GeneralPlain),
-		SourceRaw:     in.DiscountSource,
-		GeneralOwner:  discounts.ParseOwner(in.GeneralOwner),
-		TelegramOwner: discounts.ParseOwner(in.TelegramOwner),
-		TelegramPlain: positiveDiscount(in.TelegramPlain),
+		Key:            discounts.LotKey{ProductID: in.ProductID, BestBefore: beginningOfDay(in.BestBefore)},
+		ProductID:      in.ProductID,
+		Name:           in.Name,
+		GroupName:      in.GroupName,
+		ShortList:      in.ShortList,
+		BestBefore:     in.BestBefore,
+		DaysLeft:       daysLeft,
+		ShelfLife:      in.ShelfLife,
+		Qty:            in.Qty,
+		UOM:            in.UOM,
+		SalePrice:      in.SalePrice,
+		SiteURL:        in.SiteURL,
+		CumQty:         cumQty,
+		Turnover:       turnover,
+		PeriodDays:     periodDays,
+		Rate:           rate,
+		HasRate:        hasRate,
+		Manual:         manualDiscount(in.GeneralManual),
+		Permanent:      in.PermanentActive(day),
+		Applied:        effectiveDiscount(in.GeneralManual, in.GeneralPlain),
+		AppliedPlain:   positiveDiscount(in.GeneralPlain),
+		SourceRaw:      in.DiscountSource,
+		GeneralOwner:   discounts.ParseOwner(in.GeneralOwner),
+		TelegramOwner:  discounts.ParseOwner(in.TelegramOwner),
+		TelegramPlain:  positiveDiscount(in.TelegramPlain),
+		TelegramPosted: in.TelegramPosted,
 		// Ручная скидка ТГ-канала: без этой строки движок её не видел вовсе
 		// (telegramValue падал на план), и пара с ручной ТГ не попадала в окно
 		// (дефект найден 29.09.2026).

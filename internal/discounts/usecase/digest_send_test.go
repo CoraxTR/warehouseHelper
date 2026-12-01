@@ -200,11 +200,19 @@ func TestDigestShowsOnlyStandingDiscounts(t *testing.T) {
 		t.Errorf("скидка дня видна в дайджесте до плана:\n%s", text)
 	}
 
-	// 14:00: план записал скидку дня в ТГ-колонку (сайт пока без скидки).
+	// 14:00: план записал скидку дня в ТГ-колонку (сайт пока без скидки), но пост
+	// ещё не ушёл — в отчёте по факту скидки нет: иначе менеджеры видят будущее
+	// (жалоба владельца 01.12.2026).
 	h.uc.reg.Replace([]PairState{regPair("p1", "Томагавк", day(12), expiryOpt(), telegramOpt(20), sourceOpt(discounts.ReasonExpiry))})
+	if text := h.uc.Digest(12).MessageMarkdown(); strings.Contains(text, "Томагавк") {
+		t.Errorf("записанный планом слот виден в дайджесте до поста:\n%s", text)
+	}
+
+	// 15:00: пост опубликован — позиция рассылки печатается значением плана.
+	h.uc.reg.Replace([]PairState{regPair("p1", "Томагавк", day(12), expiryOpt(), telegramOpt(20), postedOpt(), sourceOpt(discounts.ReasonExpiry))})
 	if text := h.uc.Digest(12).MessageMarkdown(); !strings.Contains(text, "<td>Томагавк</td><td>до 26.09</td>") ||
 		!strings.Contains(text, "<td>ТГ</td>") {
-		t.Errorf("позиция рассылки не попала в дайджест:\n%s", text)
+		t.Errorf("позиция рассылки не попала в дайджест после поста:\n%s", text)
 	}
 
 	// 16:00: сайт догнал рассылку — строка печатается скидкой сайта и её меткой.

@@ -44,7 +44,7 @@ func windowRows(pairs []PairState) []discounts.Row {
 		if p.Frozen() {
 			continue // ручная 0 %: в окне и отчёте её нет
 		}
-		if row := p.AppliedRow(); row.Source != discounts.SourceNone && row.Percent > 0 {
+		if row := p.windowRow(); row.Source != discounts.SourceNone && row.Percent > 0 {
 			rows = append(rows, row)
 		}
 	}

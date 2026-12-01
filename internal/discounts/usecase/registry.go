@@ -28,6 +28,13 @@ type prevPair struct {
 	applied *int16
 }
 
+// lastPair — последнее известное движковое (plain) значение пары и его метка
+// источника.
+type lastPair struct {
+	percent int16
+	source  discounts.Source
+}
+
 // Registry — снапшот активных пар последнего расчёта.
 type Registry struct {
 	mu sync.Mutex
@@ -37,6 +44,12 @@ type Registry struct {
 	// prev — эффективные значения канала сайта по парам предыдущего снапшота,
 	// ключ — лот (товар + срок): с ними сравнивается новый расчёт.
 	prev map[discounts.LotKey]prevPair
+	// last — последнее известное движковое (plain) значение пары. Память НЕ
+	// стирается, когда лот уходит из остатков: продажа до нуля удаляет строку
+	// product_stock вместе со скидкой, и по этому следу событие стока в ТГ-день
+	// возвращает паре прежнее значение (restoreWrites). Снимает запись только
+	// пара, которая существует и осталась без скидки (основание ушло).
+	last map[discounts.LotKey]lastPair
 	// seeded — реестр получил первый снапшот процесса. Первый снапшот только
 	// заполняет базу сравнения и уведомлений не даёт: иначе после каждого
 	// старта в чат уходил бы залп «поставьте скидку» по позициям, которые
@@ -46,7 +59,7 @@ type Registry struct {
 
 // NewRegistry — пустой реестр (расчёта ещё не было).
 func NewRegistry() *Registry {
-	return &Registry{prev: make(map[discounts.LotKey]prevPair)}
+	return &Registry{prev: make(map[discounts.LotKey]prevPair), last: make(map[discounts.LotKey]lastPair)}
 }
 
 // Replace — положить новый снапшот пар и вернуть изменения СКИДКИ ПОЗИЦИИ
@@ -89,8 +102,42 @@ func (r *Registry) Replace(pairs []PairState) []Change {
 	r.snap = append([]PairState(nil), pairs...)
 	r.prev = next
 	r.seeded = true
+	r.rememberLast(pairs)
 
 	return changes
+}
+
+// rememberLast — память последних движковых значений: существующая пара со
+// скидкой запоминается (со своей меткой источника), существующая без скидки —
+// забывается (значение сняли, возвращать нечего), исчезнувшая из снапшота —
+// остаётся как есть: лот продан до нуля, и скидка ушла вместе со строкой
+// product_stock. Именно по этому следу restoreWrites возвращает паре прежнее
+// значение, когда событие стока приносит лот обратно.
+func (r *Registry) rememberLast(pairs []PairState) {
+	for i := range pairs {
+		p := &pairs[i]
+		percent := discountPercent(p.AppliedPlain)
+		if percent > 0 {
+			r.last[p.Key] = lastPair{percent: percent, source: p.plainSource()}
+			continue
+		}
+		delete(r.last, p.Key)
+	}
+}
+
+// LastKnown — прежнее движковое значение пары и его метка источника: что
+// стояло у пары до того, как её лот ушёл из остатков. ok=false — пары со
+// скидкой в памяти нет (новая позиция либо значение сняли основанием).
+func (r *Registry) LastKnown(key discounts.LotKey) (int16, discounts.Source, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	l, ok := r.last[key]
+	if !ok {
+		return 0, discounts.SourceNone, false
+	}
+
+	return l.percent, l.source, true
 }
 
 // positionAgg — агрегат скидки позиции: максимальное эффективное значение
