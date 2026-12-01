@@ -206,7 +206,7 @@ func TestCountColumns(t *testing.T) {
 // TestCheckDigestItemsRejectsDuplicateLot — лот в списке позиций один раз:
 // дубль раньше валил INSERT сырой ошибкой Postgres 23505 (01.12.2026).
 func TestCheckDigestItemsRejectsDuplicateLot(t *testing.T) {
-	bb := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
+	bb := time.Date(2027, time.March, 1, 0, 0, 0, 0, time.UTC)
 	items := []discounts.DigestItem{
 		{ProductID: "p1", BestBefore: bb, Percent: 10, Reason: discounts.ReasonExpiry},
 		{ProductID: "p1", BestBefore: bb, Percent: 20, Reason: discounts.ReasonSurplus},
