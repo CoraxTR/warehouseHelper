@@ -57,7 +57,7 @@ func splitPlan(text string) (before, after string) {
 // countPlanLines — сколько позиций перечислено строками «1. », «2. » и т. д.
 func countPlanLines(text string) int {
 	n := 0
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSpace(line)
 		if isPlanLine(line) {
 			n++
