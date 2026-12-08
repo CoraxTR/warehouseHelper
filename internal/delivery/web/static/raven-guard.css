@@ -1368,21 +1368,32 @@ html.day .cal-delta { color: #9A6700; }
 .cal-weekly { color: #C8A24A; font-style: italic; }
 html.day .cal-weekly { color: #8A6D1F; }
 
-/* Мини-календари формы «Уведомления». Токены взяты у интерфейса: ячейка — та же
-   кнопка (#16161C/ #33333E, радиус 2px), шапка — как th таблицы, выбранная дата —
-   акцент «око» (#C02832). Ширина фиксированная: растянутый календарь читается плохо. */
-.cal { border-collapse: separate; border-spacing: 3px; margin: 2px 0 10px; }
-.cal td { padding: 0; border: 0; }
-.cal th {
-    width: 32px; padding: 0 0 5px; border: 0;
-    font-size: 11px; font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.09em; color: #A7A49A; text-align: center;
+/* Мини-календари формы «Уведомления»: компактная квадратная сетка, ширина
+   фиксирована (клетка 34×34). Токены — из интерфейса: ячейка как обычная кнопка,
+   шапка как th таблицы, выбранная дата — акцент «око». Table-layout fixed, иначе
+   td растягиваются на всю ширину и клетки становятся прямоугольниками. */
+.cal {
+    table-layout: fixed;
+    width: 262px;
+    border-collapse: separate;
+    border-spacing: 3px;
+    margin: 2px 0 10px;
 }
-.cal-blank { width: 32px; height: 30px; border: 0; }
+.cal th, .cal td { padding: 0; border: 0; }
+.cal th {
+    width: 34px; height: 14px;
+    font-size: 10.5px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.06em; color: #A7A49A; text-align: center;
+    vertical-align: bottom;
+}
+.cal td { width: 34px; height: 34px; }
+.cal-blank { width: 34px; height: 34px; }
 .cal-in { display: none; }
 .cal-cell {
-    width: 32px; height: 30px; padding: 0; box-sizing: border-box;
-    font-family: inherit; font-size: 13px; line-height: 1;
+    display: block; box-sizing: border-box;
+    width: 34px; height: 34px; padding: 0;
+    font-family: inherit; font-size: 13px; line-height: 32px;
+    text-align: center;
     background: #16161C; color: #E9E6DD;
     border: 1px solid #33333E; border-radius: 2px; cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
