@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -222,6 +223,37 @@ func TestTickBeforeSlotIsSilent(t *testing.T) {
 	uc.Tick(t.Context())
 	if len(notifier.sent) != 0 {
 		t.Fatalf("до слота отправили %d сообщений", len(notifier.sent))
+	}
+}
+
+// TestOnceRequiresFutureDate — разовое без даты и с прошедшей датой не
+// сохраняется; сегодняшняя дата допустима.
+func TestOnceRequiresFutureDate(t *testing.T) {
+	uc, repo, _ := newTestUC(t, func() time.Time { return at(2026, time.December, 8, 10, 0) })
+	ctx := context.Background()
+	now := uc.now()
+	past := domain.DateOnly(now).AddDate(0, 0, -1)
+	today := domain.DateOnly(now)
+
+	base := domain.Notification{
+		Scope: domain.NotifScopeShared, Text: "разовое", Kind: domain.NotifKindOnce,
+		AtTime: "09:00", Targets: []domain.NotifTargetState{{Key: domain.NotifTargetCommon}},
+	}
+	if err := uc.Save(ctx, base); !errors.Is(err, ErrNoDate) {
+		t.Fatalf("без даты: %v", err)
+	}
+	withPast := base
+	withPast.RunDate = &past
+	if err := uc.Save(ctx, withPast); !errors.Is(err, ErrDateInPast) {
+		t.Fatalf("прошедшая дата: %v", err)
+	}
+	withToday := base
+	withToday.RunDate = &today
+	if err := uc.Save(ctx, withToday); err != nil {
+		t.Fatalf("сегодняшняя дата: %v", err)
+	}
+	if len(repo.rows) != 1 {
+		t.Fatalf("сохранено %d уведомлений, ожидали 1", len(repo.rows))
 	}
 }
 

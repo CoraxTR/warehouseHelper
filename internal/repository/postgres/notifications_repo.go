@@ -16,7 +16,7 @@ import (
 
 // notificationColumns — колонки notifications в порядке SELECT/Scan.
 const notificationColumns = `n.id, n.scope, n.owner_chat_id, n.owner_name, n.text,
-	n.kind, n.at_time, n.days, n.created_at`
+	n.kind, n.at_time, n.days, n.run_date, n.created_at`
 
 // CreateNotification создаёт уведомление с получателями в одной транзакции.
 // sentAt — начальный маркер доставки для каждого получателя: им закрывается
@@ -31,9 +31,9 @@ func (pg *PGClient) CreateNotification(ctx context.Context, n domain.Notificatio
 
 	var id int64
 	if err := tx.QueryRow(ctx,
-		`INSERT INTO notifications (scope, owner_chat_id, owner_name, text, kind, at_time, days)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-		string(n.Scope), n.OwnerChatID, n.OwnerName, n.Text, string(n.Kind), n.AtTime, encodeDays(n.Days),
+		`INSERT INTO notifications (scope, owner_chat_id, owner_name, text, kind, at_time, days, run_date)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+		string(n.Scope), n.OwnerChatID, n.OwnerName, n.Text, string(n.Kind), n.AtTime, encodeDays(n.Days), runDateValue(n.RunDate),
 	).Scan(&id); err != nil {
 		return 0, fmt.Errorf("insert notification: %w", err)
 	}
@@ -68,9 +68,9 @@ func (pg *PGClient) UpdateNotification(ctx context.Context, n domain.Notificatio
 
 	tag, err := tx.Exec(ctx,
 		`UPDATE notifications
-		 SET text = $2, kind = $3, at_time = $4, days = $5
-		 WHERE id = $1`,
-		n.ID, n.Text, string(n.Kind), n.AtTime, encodeDays(n.Days),
+		SET text = $2, kind = $3, at_time = $4, days = $5, run_date = $6
+		WHERE id = $1`,
+		n.ID, n.Text, string(n.Kind), n.AtTime, encodeDays(n.Days), runDateValue(n.RunDate),
 	)
 	if err != nil {
 		return fmt.Errorf("update notification %d: %w", n.ID, err)
@@ -173,16 +173,18 @@ func (pg *PGClient) queryNotifications(ctx context.Context, where string, args .
 			scope    string
 			kind     string
 			days     string
+			runDate  *time.Time
 			chatKey  *string
 			lastSent *time.Time
 		)
 		if err := rows.Scan(&n.ID, &scope, &n.OwnerChatID, &n.OwnerName, &n.Text,
-			&kind, &n.AtTime, &days, &n.CreatedAt, &chatKey, &lastSent); err != nil {
+			&kind, &n.AtTime, &days, &runDate, &n.CreatedAt, &chatKey, &lastSent); err != nil {
 			return nil, fmt.Errorf("scan notification: %w", err)
 		}
 		n.Scope = domain.NotifScope(scope)
 		n.Kind = domain.NotifKind(kind)
 		n.Days = decodeDays(days)
+		n.RunDate = runDate
 
 		if len(list) == 0 || list[len(list)-1].ID != n.ID {
 			list = append(list, n)
@@ -199,6 +201,17 @@ func (pg *PGClient) queryNotifications(ctx context.Context, where string, args .
 		return nil, fmt.Errorf("rows notifications: %w", err)
 	}
 	return list, nil
+}
+
+// runDateValue — дата разового уведомления для pgx: nil остаётся NULL, время
+// обрезается до дня (колонка DATE время всё равно теряет).
+func runDateValue(d *time.Time) *time.Time {
+	if d == nil {
+		return nil
+	}
+	day := domain.DateOnly(*d)
+
+	return &day
 }
 
 // encodeDays — список чисел в строку «1,5,20» (пустой список — пустая строка).

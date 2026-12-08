@@ -40,6 +40,8 @@ var (
 	ErrBadScope    = errors.New("неизвестная область уведомления")
 	ErrNoChats     = errors.New("не выбран ни один чат")
 	ErrNoOwner     = errors.New("личное уведомление без владельца")
+	ErrNoDate      = errors.New("не указана дата разового уведомления")
+	ErrDateInPast  = errors.New("дата разового уведомления уже прошла")
 )
 
 // UseCase — сценарии модуля.
@@ -279,6 +281,16 @@ func (uc *UseCase) validate(n *domain.Notification) error {
 	}
 	n.Days = days
 
+	// Разовое: дата обязательна и не в прошлом (сегодня можно — время решит,
+	// уйдёт ли оно сегодня). У остальных видов дата не хранится.
+	if n.Kind != domain.NotifKindOnce {
+		n.RunDate = nil
+	} else if n.RunDate == nil {
+		return ErrNoDate
+	} else if domain.DateOnly(*n.RunDate).Before(domain.DateOnly(uc.now())) {
+		return ErrDateInPast
+	}
+
 	switch n.Scope {
 	case domain.NotifScopeShared:
 		n.OwnerChatID = 0
@@ -315,7 +327,7 @@ func (uc *UseCase) validate(n *domain.Notification) error {
 // (Пн..Вс), monthly — 1..31. Дубли и мусор отбрасываются, список сортируется.
 func normalizeDays(n domain.Notification) ([]int, error) {
 	switch n.Kind {
-	case domain.NotifKindDaily:
+	case domain.NotifKindDaily, domain.NotifKindOnce:
 		return nil, nil
 	case domain.NotifKindWeekly:
 		days := cleanDays(n.Days, 7)
