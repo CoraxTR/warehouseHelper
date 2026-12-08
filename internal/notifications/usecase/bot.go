@@ -581,8 +581,6 @@ func toggleInt(list []int, v int) []int {
 // containsIntInt — есть ли значение в наборе.
 func containsIntInt(list []int, v int) bool {
 	return slices.Contains(list, v)
-
-	return false
 }
 
 // ---- Тексты и клавиатуры ----
