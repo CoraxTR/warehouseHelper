@@ -204,14 +204,6 @@ func ParseRunDate(s string, now time.Time) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// MonthWeekOffset — сколько пустых клеток стоит перед 1-м числом месяца в
-// сетке «Пн..Вс»: нужно, чтобы числа встали под своим днём недели.
-func MonthWeekOffset(t time.Time) int {
-	first := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
-
-	return isoWeekday(first) - 1
-}
-
 // DateOnly — день без времени в его же зоне: так хранится дата разового
 // уведомления (сравнение идёт по календарю, а не по моменту).
 func DateOnly(t time.Time) time.Time {
