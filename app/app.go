@@ -17,6 +17,7 @@ import (
 	"warehouseHelper/internal/config"
 	ducase "warehouseHelper/internal/discounts/usecase"
 	"warehouseHelper/internal/metrics"
+	nucase "warehouseHelper/internal/notifications/usecase"
 	tusecase "warehouseHelper/internal/tasks/usecase"
 	"warehouseHelper/internal/telegram"
 )
@@ -165,6 +166,7 @@ func (a *App) initDeps() {
 		a.initSiteCheck,
 		a.initPrices,
 		a.initMSOrders,
+		a.initNotifications,
 	}
 
 	for _, init := range inits {
@@ -181,6 +183,16 @@ func (a *App) initDiscounts() {
 	uc := a.di.DiscountsUC()
 	schedule := a.di.DiscountSchedule()
 	a.background("скидки: расписание (утро, час, ТГ-день)", func() { uc.Run(a.ctx, schedule) })
+}
+
+// initNotifications запускает минутный проход модуля «Уведомления»: слоты
+// расписания в чаты склада/общий и в личку, догон после простоя или рестарта
+// (решение владельца 08.12.2026) — маркер доставки на каждый чат, поэтому
+// повторного сообщения не будет.
+func (a *App) initNotifications() {
+	a.background("уведомления: рассылка по расписанию", func() {
+		a.di.NotificationsUC().Run(a.ctx)
+	})
 }
 
 // initTableSizes запускает фоновый опрос размеров таблиц БД для метрик
@@ -355,8 +367,9 @@ func (a *App) initBotPoller() {
 	complaintsUC := a.di.ComplaintsUC()
 	tasksUC := a.di.TasksUC()
 	mailingUC := a.di.DiscountsUC()
+	notifUC := a.di.NotificationsUC()
 	poller := telegram.NewPoller(token, func(ctx context.Context, cb telegram.CallbackQuery) error {
-		return handleCallback(ctx, complaintsUC, tasksUC, mailingUC, cb)
+		return handleCallback(ctx, complaintsUC, tasksUC, mailingUC, notifUC, cb)
 	})
 	poller.SetMessageHandler(a.botMessageHandler())
 
@@ -389,6 +402,12 @@ type taskCallbackHandler interface {
 	HandleWho(ctx context.Context, callbackQueryID string, chatID, messageID, taskID, employeeID int64) error
 }
 
+// notifCallbackHandler — кнопки диалога личных уведомлений (модуль
+// «Уведомления»): шаги создания, список, правка и удаление.
+type notifCallbackHandler interface {
+	HandleCallback(ctx context.Context, cb nucase.BotCallback) error
+}
+
 // mailingCallbackHandler — кнопки модуля «Скидки»: «Пропустить рассылку» под
 // живым письмом склада (рассылки не будет, скидки уходят на сайт сразу,
 // позиции остаются доступными следующей рассылке) и «Переделать фото» под
@@ -402,7 +421,7 @@ type mailingCallbackHandler interface {
 // кнопки нажатие уходит своему модулю. Поллер один на токен, а кнопки
 // принадлежат разным модулям (жалобы, внутренние задачи, скидки) — диспетчер
 // живёт здесь, а не внутри модуля. Чужие данные — не наше нажатие, молчание.
-func handleCallback(ctx context.Context, complaints complaintCallbackHandler, tasks taskCallbackHandler, mailing mailingCallbackHandler, cb telegram.CallbackQuery) error {
+func handleCallback(ctx context.Context, complaints complaintCallbackHandler, tasks taskCallbackHandler, mailing mailingCallbackHandler, notifs notifCallbackHandler, cb telegram.CallbackQuery) error {
 	if cb.Data == ducase.MailingSkipCallback {
 		return mailing.SkipMailing(ctx, cb.ID, cb.ChatID, cb.MessageID)
 	}
@@ -413,6 +432,14 @@ func handleCallback(ctx context.Context, complaints complaintCallbackHandler, ta
 	}
 	if complaintID, ok := cucase.ParseCallbackData(cb.Data); ok {
 		return complaints.HandleDetailsButton(ctx, cb.ID, cb.ChatID, complaintID)
+	}
+	if nucase.IsNotificationCallback(cb.Data) {
+		return notifs.HandleCallback(ctx, nucase.BotCallback{
+			ID:        cb.ID,
+			ChatID:    cb.ChatID,
+			MessageID: cb.MessageID,
+			Data:      cb.Data,
+		})
 	}
 	if task, ok := tusecase.ParseCallbackData(cb.Data); ok {
 		if task.EmployeeID == 0 {
@@ -436,6 +463,20 @@ const discountsCommand = "discounts"
 // отдаёт дословно — серверной фильтрации «правильных» команд нет, поэтому
 // набранное руками «/скидки» доходит до обработчика и должно отвечать.
 const discountsAliasRU = "скидки"
+
+// isStartCommand — сообщение начинает диалог личных уведомлений. В группах
+// Telegram присылает «/start@botname» — суффикс с именем бота тоже наш.
+func isStartCommand(text string) bool {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return false
+	}
+	cmd := fields[0]
+	if cmd == "/start" {
+		return true
+	}
+	return strings.HasPrefix(cmd, "/start@")
+}
 
 // srokiCommand — имя бот-команды сроков годности в заказе. Как и у скидок,
 // имя латиницей: кириллическое «/сроки» в меню «/» не попадает и тапом не
@@ -484,10 +525,21 @@ func botCommands() []telegram.BotCommand {
 func (a *App) botMessageHandler() func(context.Context, telegram.Message) error {
 	discountsUC := a.di.DiscountsUC()
 	msOrdersUC := a.di.MSOrdersUC()
+	notifUC := a.di.NotificationsUC()
 
 	return func(ctx context.Context, msg telegram.Message) error {
 		if msg.PhotoFileID != "" {
 			return discountsUC.HandlePhoto(ctx, msg.ChatID, msg.ReplyToMessageID, msg.PhotoFileID)
+		}
+		// /start — личные уведомления: в личке приветствие с кнопками, в
+		// группах молчание (решение владельца 08.12.2026).
+		if isStartCommand(msg.Text) {
+			return notifUC.HandleStart(ctx, msg.ChatID, msg.IsPrivate)
+		}
+		// Диалог личных уведомлений ждёт текст или время — забираем сообщение
+		// себе, иначе оно ушло бы в разбор команд.
+		if handled, err := notifUC.HandleText(ctx, msg.ChatID, msg.Text); handled {
+			return err
 		}
 		if isDiscountsCommand(msg.Text) {
 			return discountsUC.ReplyDigest(ctx, msg.ChatID)

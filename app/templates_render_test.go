@@ -201,6 +201,28 @@ func TestTemplatesRender(t *testing.T) {
 			file: "goods_reprint.html",
 			data: nil,
 		},
+		{
+			// «Уведомления»: список с общим уведомлением и форма правки —
+			// сетки дней и чатов должны отрисоваться, а не уронить Execute.
+			name: "уведомления: список и форма",
+			file: "tasks_notifications.html",
+			data: map[string]any{
+				"Msg": "", "Error": "", "Editing": true,
+				"Rows": []any{map[string]any{
+					"ID": int64(1), "Text": "Открыть смену",
+					"Schedule": "каждый день в 09:00", "Chats": "Склад, Общий чат",
+				}},
+				"Form": map[string]any{
+					"ID": int64(1), "Text": "Открыть смену", "Kind": "weekly", "AtTime": "09:00",
+					"Weekly": []any{
+						map[string]any{"Value": 1, "Label": "Пн", "Checked": true},
+						map[string]any{"Value": 2, "Label": "Вт", "Checked": false},
+					},
+					"Monthly": []any{map[string]any{"Value": 1, "Label": "1", "Checked": false}},
+					"Chats":   []any{map[string]any{"Key": "warehouse", "Label": "Склад", "Checked": true}},
+				},
+			},
+		},
 	}
 
 	for _, c := range cases {

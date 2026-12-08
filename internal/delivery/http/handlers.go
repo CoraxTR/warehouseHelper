@@ -24,6 +24,7 @@ import (
 	msucase "warehouseHelper/internal/msclient/usecase"
 	msordersuc "warehouseHelper/internal/msorders/usecase"
 	msu "warehouseHelper/internal/mssuppliers/usecase"
+	nucase "warehouseHelper/internal/notifications/usecase"
 	qucase "warehouseHelper/internal/qrcodes/usecase"
 	rucase "warehouseHelper/internal/receiving/usecase"
 	rgucase "warehouseHelper/internal/refgo/usecase"
@@ -75,9 +76,12 @@ type Handler struct {
 	// Модуль «Поиск удалений»: скан аудита МойСклада на ручные удаления
 	// позиций из заказов. Состояние задачи — только в памяти процесса.
 	auditSearchUC auditSearchService
+
+	// Модуль «Уведомления»: сообщения по расписанию в чаты склада и в личку.
+	notifUC *nucase.UseCase
 }
 
-func NewHandler(syncUC *msucase.SyncUseCase, ordersUC *msucase.OrdersUseCase, exportUC *rgucase.ExportToExcelUseCase, pdfUC *rgucase.ExportOrderPDFUseCase, barcodeUC *rgucase.ExportBarcodesToExcelUseCase, refGoUC *rgucase.RefGoCheckAgainstUseCase, wikiUC *wucase.WikiUseCase, goodsUC *gucase.GoodsUseCase, dayStateUC *ducecase.UseCase, qrUC *qucase.QRUseCase, msUC *msu.MSSuppliersUseCase, stockUC *sucase.StockUseCase, stockHub *stockws.Hub, receiveUC *rucase.BarcodeEditor, receivingUC *rucase.ReceivingUseCase, complaintsUC *cucase.UseCase, tasksUC *tusecase.UseCase, msOrdersUC *msordersuc.UseCase, msFormsUC *msordersuc.FormsUseCase, returnsUC *retucase.UseCase, collabUC *ccase.UseCase, inventoryUC *iucase.UseCase, discountsUC *discucase.UseCase, auditSearchUC auditSearchService, discountWindowCap, discountTelegramCap int) *Handler {
+func NewHandler(syncUC *msucase.SyncUseCase, ordersUC *msucase.OrdersUseCase, exportUC *rgucase.ExportToExcelUseCase, pdfUC *rgucase.ExportOrderPDFUseCase, barcodeUC *rgucase.ExportBarcodesToExcelUseCase, refGoUC *rgucase.RefGoCheckAgainstUseCase, wikiUC *wucase.WikiUseCase, goodsUC *gucase.GoodsUseCase, dayStateUC *ducecase.UseCase, qrUC *qucase.QRUseCase, msUC *msu.MSSuppliersUseCase, stockUC *sucase.StockUseCase, stockHub *stockws.Hub, receiveUC *rucase.BarcodeEditor, receivingUC *rucase.ReceivingUseCase, complaintsUC *cucase.UseCase, tasksUC *tusecase.UseCase, msOrdersUC *msordersuc.UseCase, msFormsUC *msordersuc.FormsUseCase, returnsUC *retucase.UseCase, collabUC *ccase.UseCase, inventoryUC *iucase.UseCase, discountsUC *discucase.UseCase, auditSearchUC auditSearchService, notifUC *nucase.UseCase, discountWindowCap, discountTelegramCap int) *Handler {
 	return &Handler{
 		syncUC:       syncUC,
 		ordersUC:     ordersUC,
@@ -107,6 +111,7 @@ func NewHandler(syncUC *msucase.SyncUseCase, ordersUC *msucase.OrdersUseCase, ex
 		discountTelegramCap: discountTelegramCap,
 
 		auditSearchUC: auditSearchUC,
+		notifUC:       notifUC,
 	}
 }
 

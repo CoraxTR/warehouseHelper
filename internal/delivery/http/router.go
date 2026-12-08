@@ -121,8 +121,9 @@ func NewRouter(h *Handler) *http.ServeMux {
 
 	// Модуль «Внутренние задачи»: уведомления общего чата с отметкой «кто
 	// выполнил» и база сотрудников для кнопок отметки.
-	mux.HandleFunc("GET /tasks", h.TasksPage)            // лента задач и отметок
-	mux.HandleFunc("/tasks/employees", h.TasksEmployees) // база сотрудников: GET — список и форма, POST — добавить/удалить
+	mux.HandleFunc("GET /tasks", h.TasksPage)                    // лента задач и отметок
+	mux.HandleFunc("/tasks/employees", h.TasksEmployees)         // база сотрудников: GET — список и форма, POST — добавить/удалить
+	mux.HandleFunc("/tasks/notifications", h.TasksNotifications) // уведомления: GET — список и форма, POST — сохранить/удалить
 
 	// Метрики приложения для Prometheus (скрейпит внешний сервер).
 	mux.Handle("/metrics", metrics.Handler())
