@@ -1368,26 +1368,17 @@ html.day .cal-delta { color: #9A6700; }
 .cal-weekly { color: #C8A24A; font-style: italic; }
 html.day .cal-weekly { color: #8A6D1F; }
 
-/* Мини-календари формы «Уведомления»: компактная квадратная сетка, ширина
-   фиксирована (клетка 34×34). Токены — из интерфейса: ячейка как обычная кнопка,
-   шапка как th таблицы, выбранная дата — акцент «око». Table-layout fixed, иначе
-   td растягиваются на всю ширину и клетки становятся прямоугольниками. */
+/* Мини-календари формы «Уведомления»: ровные ряды квадратных клеток 34×34,
+   ширина фиксирована, без выключки по дням недели и без пустых клеток.
+   Токены — из интерфейса: ячейка как обычная кнопка, выбранная дата — акцент. */
 .cal {
     table-layout: fixed;
-    width: 262px;
+    width: 254px;
     border-collapse: separate;
-    border-spacing: 3px;
+    border-spacing: 2px;
     margin: 2px 0 10px;
 }
-.cal th, .cal td { padding: 0; border: 0; }
-.cal th {
-    width: 34px; height: 14px;
-    font-size: 10.5px; font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.06em; color: #A7A49A; text-align: center;
-    vertical-align: bottom;
-}
-.cal td { width: 34px; height: 34px; }
-.cal-blank { width: 34px; height: 34px; }
+.cal td { width: 34px; height: 34px; padding: 0; border: 0; }
 .cal-in { display: none; }
 .cal-cell {
     display: block; box-sizing: border-box;
@@ -1403,7 +1394,6 @@ html.day .cal-weekly { color: #8A6D1F; }
 .cal-cell:hover { background: #1E1E26; border-color: #4A4A55; color: #FFFFFF; }
 .cal-cell.on { background: #C02832; border-color: #C02832; color: #FFFFFF; font-weight: 600; }
 .cal-cell.on:hover { background: #D2323C; border-color: #D2323C; }
-html.day .cal th { color: #57606A; }
 html.day .cal-cell { background: #FFFFFF; color: #000000; border-color: #C6CDD5; }
 html.day .cal-cell:hover { background: #F2F4F6; border-color: #8C959F; }
 html.day .cal-cell.on { background: #C02832; border-color: #C02832; color: #FFFFFF; }
