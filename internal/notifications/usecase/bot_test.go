@@ -46,7 +46,7 @@ func (b *fakeBot) AnswerCallback(_ context.Context, callbackID string) error {
 	return nil
 }
 
-func (b *fakeBot) AnswerCallbackAlert(_ context.Context, _ string, text string) error {
+func (b *fakeBot) AnswerCallbackAlert(_ context.Context, _, text string) error {
 	b.alerts = append(b.alerts, text)
 
 	return nil
@@ -85,6 +85,8 @@ func (b *fakeBot) hasButton(data string) bool {
 }
 
 // press — нажатие кнопки диалога.
+//
+//nolint:unparam // chatID в тестах всегда 777: диалог проверяем с одной личкой
 func press(t *testing.T, uc *UseCase, chatID, messageID int64, data string) {
 	t.Helper()
 	if err := uc.HandleCallback(context.Background(), BotCallback{ID: "cb-" + data, ChatID: chatID, MessageID: messageID, Data: data}); err != nil {
@@ -297,6 +299,8 @@ func TestEditTextKeepsSchedule(t *testing.T) {
 }
 
 // say — текстовое сообщение в диалоге.
+//
+//nolint:unparam // chatID в тестах всегда 777: диалог проверяем с одной личкой
 func say(t *testing.T, uc *UseCase, chatID int64, text string) {
 	t.Helper()
 	handled, err := uc.HandleText(context.Background(), chatID, text)

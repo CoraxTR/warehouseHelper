@@ -606,7 +606,6 @@ const (
 var (
 	cancelRow  = [][]domain.TGButton{{{Text: btnCancel, CallbackData: ntCancel}}}
 	listRow    = [][]domain.TGButton{{{Text: "Мои уведомления", CallbackData: ntList}}}
-	newRow     = [][]domain.TGButton{{{Text: btnNewNotif, CallbackData: ntNew}}}
 	kindRowDef = [][]domain.TGButton{{
 		{Text: "Каждый день", CallbackData: ntKindDaily},
 	}, {
@@ -734,10 +733,10 @@ func listText(list []domain.Notification) string {
 		shown = shown[:maxListItems]
 	}
 	for i, n := range shown {
-		b.WriteString(fmt.Sprintf("\n%d) %s\n   %s", i+1, shortText(n.Text), n.Description()))
+		fmt.Fprintf(&b, "\n%d) %s\n   %s", i+1, shortText(n.Text), n.Description())
 	}
 	if len(list) > len(shown) {
-		b.WriteString(fmt.Sprintf("\n\n…и ещё %d.", len(list)-len(shown)))
+		fmt.Fprintf(&b, "\n\n…и ещё %d.", len(list)-len(shown))
 	}
 
 	return b.String()

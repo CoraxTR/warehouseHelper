@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -406,7 +407,7 @@ func (n *Notifier) Send(ctx context.Context, key domain.NotifTarget, ownerChatID
 		return n.sendMessage(ctx, n.commonChatID, text)
 	case domain.NotifTargetDM:
 		if ownerChatID == 0 {
-			return fmt.Errorf("уведомление в личку без chat_id владельца")
+			return errors.New("уведомление в личку без chat_id владельца")
 		}
 		return n.sendMessage(ctx, ownerChatID, text)
 	default:

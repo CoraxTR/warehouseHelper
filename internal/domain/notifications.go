@@ -261,6 +261,8 @@ func NormalizeClock(s string) (string, bool) {
 	text = strings.NewReplacer(".", ":", "-", ":", " ", "").Replace(text)
 
 	switch {
+	default:
+		// «09:00» уже с разделителем — проверяем ниже.
 	case text == "":
 		return "", false
 	case !strings.Contains(text, ":"):
