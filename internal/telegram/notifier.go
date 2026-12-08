@@ -384,6 +384,45 @@ func (n *Notifier) DeleteMessage(ctx context.Context, chatID, messageID int64) e
 	})
 }
 
+// Connected — чат модуля «Уведомления» подключён в конфиге: форма страницы
+// предлагает только такие, а планировщик не пытается писать в пустой chat_id.
+// Личка доступна всегда, когда задан токен: chat_id там — сам получатель.
+func (n *Notifier) Connected(key domain.NotifTarget) bool {
+	if n.botToken == "" {
+		return false
+	}
+	switch key {
+	case domain.NotifTargetWarehouse:
+		return n.warehouseChatID != 0
+	case domain.NotifTargetCommon:
+		return n.commonChatID != 0
+	case domain.NotifTargetDM:
+		return true
+	default:
+		return false
+	}
+}
+
+// Send отправляет уведомление по расписанию в чат получателя: склад и общий
+// чат — из конфига, личка — в chat_id владельца. Текст — обычный, без
+// разметки (его набирает человек). Неизвестный чат — ошибка: молча терять
+// уведомление нельзя, иначе расписание «работает», а сообщений нет.
+func (n *Notifier) Send(ctx context.Context, key domain.NotifTarget, ownerChatID int64, text string) error {
+	switch key {
+	case domain.NotifTargetWarehouse:
+		return n.sendMessage(ctx, n.warehouseChatID, text)
+	case domain.NotifTargetCommon:
+		return n.sendMessage(ctx, n.commonChatID, text)
+	case domain.NotifTargetDM:
+		if ownerChatID == 0 {
+			return fmt.Errorf("уведомление в личку без chat_id владельца")
+		}
+		return n.sendMessage(ctx, ownerChatID, text)
+	default:
+		return fmt.Errorf("неизвестный чат уведомления %q", key)
+	}
+}
+
 // SendDetails отправляет обычное текстовое сообщение в указанный чат
 // (без parse_mode — пользовательский текст, HTML там не размечается).
 // Без токена или chat_id — no-op.

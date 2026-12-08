@@ -25,6 +25,7 @@ import (
 	"warehouseHelper/internal/msclient/workerpool"
 	mordersuc "warehouseHelper/internal/msorders/usecase"
 	msu "warehouseHelper/internal/mssuppliers/usecase"
+	nucase "warehouseHelper/internal/notifications/usecase"
 	oucase "warehouseHelper/internal/ordercoeff/usecase"
 	"warehouseHelper/internal/pdfexport"
 	"warehouseHelper/internal/qrcodes/photostore"
@@ -66,6 +67,7 @@ type DIContainer struct {
 	stockStatus  *stockStatusNotifier
 	complaintsUC *cucase.UseCase
 	tasksUC      *tusecase.UseCase
+	notifUC      *nucase.UseCase
 
 	// Юзкейсы
 	syncUC          *msucase.SyncUseCase
@@ -602,7 +604,18 @@ func (d *DIContainer) TasksUC() *tusecase.UseCase {
 	return d.tasksUC
 }
 
-// MSOrdersUC — сценарии раздела «Заказы» МойСклад: поиск заказа по номеру,
+// NotificationsUC — сценарии модуля «Уведомления»: страница раздела
+// «Внутренние задачи», бот-диалог личных уведомлений и минутный проход
+// рассылки. Данные — PGClient, отправка — TelegramNotifier.
+func (d *DIContainer) NotificationsUC() *nucase.UseCase {
+	if d.notifUC == nil {
+		d.notifUC = nucase.New(d.OrdersRepository(), d.TelegramNotifier())
+	}
+
+	return d.notifUC
+}
+
+// MSOrdersUC — сценарии раздела «Заказы» МойСклада
 // детальная страница заказа (подбор) и возврат в сроки при переподборе.
 // Схемы БД у модуля нет — MSClient реализует mordersuc.OrderClient, каталог
 // склада подключается адаптером (PGClient отдаёт товары типом
@@ -761,7 +774,7 @@ func (d *DIContainer) SiteCheckUC() *scucase.UseCase {
 
 func (d *DIContainer) Handler() *myhttp.Handler {
 	if d.handlers == nil {
-		d.handlers = myhttp.NewHandler(d.SyncUC(), d.OrdersUC(), d.ExcelExportUC(), d.PdfExportUC(), d.BarcodeExportUC(), d.RefGoCheckAgainstUC(), d.WikiUC(), d.GoodsUC(), d.DayStateUC(), d.QRUC(), d.SuppliersUC(), d.StockUC(), d.StockHub(), d.ReceiveBarcodes(), d.ReceivingUC(), d.ComplaintsUC(), d.TasksUC(), d.MSOrdersUC(), d.MSFormsUC(), d.ReturnsUC(), d.CollabUC(), d.InventoryUC(), d.DiscountsUC(), d.AuditSearchUC(), d.Config().DiscountWindowCap, d.Config().DiscountTelegramCap)
+		d.handlers = myhttp.NewHandler(d.SyncUC(), d.OrdersUC(), d.ExcelExportUC(), d.PdfExportUC(), d.BarcodeExportUC(), d.RefGoCheckAgainstUC(), d.WikiUC(), d.GoodsUC(), d.DayStateUC(), d.QRUC(), d.SuppliersUC(), d.StockUC(), d.StockHub(), d.ReceiveBarcodes(), d.ReceivingUC(), d.ComplaintsUC(), d.TasksUC(), d.MSOrdersUC(), d.MSFormsUC(), d.ReturnsUC(), d.CollabUC(), d.InventoryUC(), d.DiscountsUC(), d.AuditSearchUC(), d.NotificationsUC(), d.Config().DiscountWindowCap, d.Config().DiscountTelegramCap)
 	}
 
 	return d.handlers

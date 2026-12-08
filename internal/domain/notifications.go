@@ -59,6 +59,20 @@ type NotifTargetState struct {
 	LastSentAt time.Time
 }
 
+// Label — человеческое имя чата для страницы и бота.
+func (t NotifTarget) Label() string {
+	switch t {
+	case NotifTargetWarehouse:
+		return "Склад"
+	case NotifTargetCommon:
+		return "Общий чат"
+	case NotifTargetDM:
+		return "Личка"
+	default:
+		return string(t)
+	}
+}
+
 // Notification — уведомление по расписанию.
 type Notification struct {
 	ID    int64

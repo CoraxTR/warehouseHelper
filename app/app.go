@@ -165,6 +165,7 @@ func (a *App) initDeps() {
 		a.initSiteCheck,
 		a.initPrices,
 		a.initMSOrders,
+		a.initNotifications,
 	}
 
 	for _, init := range inits {
@@ -181,6 +182,16 @@ func (a *App) initDiscounts() {
 	uc := a.di.DiscountsUC()
 	schedule := a.di.DiscountSchedule()
 	a.background("скидки: расписание (утро, час, ТГ-день)", func() { uc.Run(a.ctx, schedule) })
+}
+
+// initNotifications запускает минутный проход модуля «Уведомления»: слоты
+// расписания в чаты склада/общий и в личку, догон после простоя или рестарта
+// (решение владельца 08.12.2026) — маркер доставки на каждый чат, поэтому
+// повторного сообщения не будет.
+func (a *App) initNotifications() {
+	a.background("уведомления: рассылка по расписанию", func() {
+		a.di.NotificationsUC().Run(a.ctx)
+	})
 }
 
 // initTableSizes запускает фоновый опрос размеров таблиц БД для метрик
