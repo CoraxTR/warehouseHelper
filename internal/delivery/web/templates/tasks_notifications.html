@@ -66,6 +66,7 @@
             <div class="notif-cal" data-kind="weekly">
                 <label class="field">Дни недели — протыкайте или протяните мышью</label>
                 <table class="cal">
+                    <tr class="cal-head"><th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th>Сб</th><th>Вс</th></tr>
                     {{range .Form.Weekly}}<tr>{{range .}}<td><input type="checkbox" class="cal-in" id="dw{{.Value}}" name="day_week" value="{{.Value}}"{{if .Checked}} checked{{end}}><button type="button" class="cal-cell{{if .Checked}} on{{end}}" data-for="dw{{.Value}}">{{.Label}}</button></td>{{end}}</tr>{{end}}
                 </table>
             </div>
@@ -73,7 +74,8 @@
             <div class="notif-cal" data-kind="monthly">
                 <label class="field">Числа месяца — протыкайте или протяните мышью</label>
                 <table class="cal">
-                    {{range .Form.Monthly}}<tr>{{range .}}<td><input type="checkbox" class="cal-in" id="dm{{.Value}}" name="day_month" value="{{.Value}}"{{if .Checked}} checked{{end}}><button type="button" class="cal-cell{{if .Checked}} on{{end}}" data-for="dm{{.Value}}">{{.Label}}</button></td>{{end}}</tr>{{end}}
+                    <tr class="cal-head"><th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th>Сб</th><th>Вс</th></tr>
+                    {{range .Form.Monthly}}<tr>{{range .}}{{if .Value}}<td><input type="checkbox" class="cal-in" id="dm{{.Value}}" name="day_month" value="{{.Value}}"{{if .Checked}} checked{{end}}><button type="button" class="cal-cell{{if .Checked}} on{{end}}" data-for="dm{{.Value}}">{{.Label}}</button></td>{{else}}<td class="cal-blank"></td>{{end}}{{end}}</tr>{{end}}
                 </table>
             </div>
 
@@ -133,86 +135,220 @@
 
     <a class="back" href="/tasks">← К задачам</a>
     <script>
-        // Мини-календари формы: показываем сетку выбранного вида, ячейки
-        // протыкиваются и протягиваются мышью. Ячейка — кнопка, выбор живёт в
-        // скрытом чекбоксе (форма уходит как раньше, без JS-сборки полей).
-        // ES5: браузеры склада старые, без addEventListener/classList.
         (function () {
             var kinds = document.getElementsByName('kind');
             var panels = document.getElementsByClassName('notif-cal');
 
             function currentKind() {
-                for (var i = 0; i < kinds.length; i++) {
-                    if (kinds[i].checked) { return kinds[i].value; }
-                }
+                for (var i = 0; i < kinds.length; i++) { if (kinds[i].checked) { return kinds[i].value; } }
                 return 'daily';
             }
-
-            function showKind(kind) {
+            function showKind() {
+                var kind = currentKind();
                 for (var i = 0; i < panels.length; i++) {
                     panels[i].style.display = (panels[i].getAttribute('data-kind') === kind) ? '' : 'none';
                 }
             }
-
-            function bind(el, ev, fn) {
-                if (el.addEventListener) { el.addEventListener(ev, fn, false); }
-                else if (el.attachEvent) { el.attachEvent('on' + ev, fn); }
-            }
-
             for (var i = 0; i < kinds.length; i++) {
-                bind(kinds[i], 'change', function () { showKind(currentKind()); });
+                if (kinds[i].addEventListener) { kinds[i].addEventListener('change', showKind, false); }
+                else { kinds[i].attachEvent('onchange', showKind); }
             }
-            showKind(currentKind());
+            showKind();
 
-            var dragging = false;
-            var paint = false;   // что рисуем: стартовая ячейка задаёт состояние
-            var startTable = null;
+            // Протяжка: mousedown фиксирует стартовую клетку и состояние (ставить
+            // или снимать), движение мыши красит прямоугольник от старта до текущей
+            // клетки, включая вертикаль. Клетки чужого календаря не задеваются.
+            var drag = { on: false, want: false, cells: [], from: 0, table: null };
 
-            function cellOf(node) {
+            function cellsOf(table) {
+                var out = [];
+                var tds = table.getElementsByTagName('td');
+                for (var i = 0; i < tds.length; i++) {
+                    var btn = tds[i].getElementsByTagName('button')[0];
+                    if (btn && btn.className.indexOf('cal-cell') >= 0) { out.push(btn); }
+                }
+                return out;
+            }
+            function inputOf(btn) { return document.getElementById(btn.getAttribute('data-for')); }
+            function paint(btn, on) {
+                var inp = inputOf(btn);
+                if (!inp) { return; }
+                inp.checked = on;
+                btn.className = 'cal-cell' + (on ? ' on' : '');
+            }
+            function cellFrom(node) {
                 while (node && node !== document) {
                     if (node.className && String(node.className).indexOf('cal-cell') >= 0) { return node; }
                     node = node.parentNode;
                 }
                 return null;
             }
-
-            function apply(cell, on) {
-                var input = document.getElementById(cell.getAttribute('data-for'));
-                if (input) { input.checked = on; }
-                cell.className = 'cal-cell' + (on ? ' on' : '');
-            }
-
+            function tableOf(cell) { return cell.parentNode.parentNode.parentNode; }
             function down(e) {
                 var ev = e || window.event;
-                var cell = cellOf(ev.target || ev.srcElement);
+                var cell = cellFrom(ev.target || ev.srcElement);
                 if (!cell) { return; }
-                var input = document.getElementById(cell.getAttribute('data-for'));
-                paint = !(input && input.checked);
-                dragging = true;
-                startTable = cell.parentNode.parentNode; // таблица ячейки
-                apply(cell, paint);
+                var inp = inputOf(cell);
+                drag.on = true;
+                drag.want = !(inp && inp.checked);
+                drag.table = tableOf(cell);
+                drag.cells = cellsOf(drag.table);
+                for (var i = 0; i < drag.cells.length; i++) { if (drag.cells[i] === cell) { drag.from = i; } }
+                paint(cell, drag.want);
                 if (ev.preventDefault) { ev.preventDefault(); }
-                return false;
             }
-
-            function over(e) {
-                if (!dragging) { return; }
+            function move(e) {
+                if (!drag.on) { return; }
                 var ev = e || window.event;
-                var cell = cellOf(ev.target || ev.srcElement);
-                if (!cell) { return; }
-                // Протяжка идёт только внутри своей сетки: недели и числа
-                // месяца не смешиваются.
-                if (cell.parentNode.parentNode !== startTable) { return; }
-                apply(cell, paint);
+                var cell = cellFrom(ev.target || ev.srcElement);
+                if (!cell || tableOf(cell) !== drag.table) { return; }
+                var idx = 0;
+                for (var i = 0; i < drag.cells.length; i++) { if (drag.cells[i] === cell) { idx = i; } }
+                var lo = Math.min(drag.from, idx);
+                var hi = Math.max(drag.from, idx);
+                for (var j = lo; j <= hi; j++) { paint(drag.cells[j], drag.want); }
             }
+            function up() { drag.on = false; }
 
-            function up() { dragging = false; }
-
-            bind(document, 'mousedown', down);
-            bind(document, 'mouseover', over);
-            bind(document, 'mouseup', up);
+            if (document.addEventListener) {
+                document.addEventListener('mousedown', down, false);
+                document.addEventListener('mouseover', move, false);
+                document.addEventListener('mouseup', up, false);
+            } else {
+                document.attachEvent('onmousedown', down);
+                document.attachEvent('onmouseover', move);
+                document.attachEvent('onmouseup', up);
+            }
         })();
     </script>
+</head>
+
+<body>
+    <header class="brandbar">
+        <a class="brandbar__brand" href="/"><svg class="brandbar__emblem" viewBox="0 0 64 64" aria-hidden="true"><circle class="em__shade" cx="35" cy="25" r="14"/><polygon class="em__shade" points="6,26 30,17 28,27"/><polygon class="em__shade" points="13,35 28,27 26,36"/><circle class="em__eye" cx="34" cy="23" r="3.6"/><circle class="em__glint" cx="33" cy="22" r="1.1"/></svg><span class="brandbar__name">ВОРОН&nbsp;&middot;&nbsp;СКЛАД</span></a>
+        <div class="brandbar__right">
+            <span class="brandbar__motto">Приёмка или смерть</span>
+            <span class="themeswitch" id="theme-switch">
+                <span class="themeswitch__label" id="theme-label"><span class="themeswitch__label-night">Нормальная тема</span><span class="themeswitch__label-day">Любитель щурится</span></span>
+                <button class="themeswitch__track" id="theme-toggle" type="button"
+                 role="switch" aria-checked="false" aria-label="Тема оформления"
+                 title="Переключить на «Любитель щурится»">
+                    <span class="themeswitch__knob"></span>
+                </button>
+            </span>
+        </div>
+    </header>
+    {{template "nav"}}
+
+    <div class="topbar">
+        <h1>Уведомления</h1>
+        <div class="top-actions">
+            <a class="btn btn-secondary" href="/tasks">← Задачи</a>
+            <a class="btn btn-secondary" href="/tasks/employees">Сотрудники</a>
+        </div>
+    </div>
+
+    {{if .Msg}}<div class="msg">{{.Msg}}</div>{{end}}
+    {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+
+    <p class="readonly-hint">Бот присылает текст в выбранные чаты по расписанию. «Каждый день» — одно время; «дни месяца» — числа (31-е в коротком месяце уходит последним днём); «дни недели» — Пн..Вс. Личные уведомления сотрудник ставит себе сам в личке с ботом, здесь их нет.</p>
+
+    <fieldset>
+        <legend>{{if .Editing}}Правка уведомления{{else}}Новое уведомление{{end}}</legend>
+        <form method="POST" action="/tasks/notifications">
+            <input type="hidden" name="action" value="save">
+            <input type="hidden" name="id" value="{{.Form.ID}}">
+
+            <div class="field">
+                <label>Текст сообщения</label>
+                <textarea name="text" rows="3" maxlength="1000" placeholder="Что напомнить">{{.Form.Text}}</textarea>
+            </div>
+
+            <label class="field">Периодичность</label>
+            <div class="days">
+                <label><input type="radio" name="kind" value="daily" {{if eq .Form.Kind "daily"}}checked{{end}}> Каждый день</label>
+                <label><input type="radio" name="kind" value="weekly" {{if eq .Form.Kind "weekly"}}checked{{end}}> Дни недели</label>
+                <label><input type="radio" name="kind" value="monthly" {{if eq .Form.Kind "monthly"}}checked{{end}}> Дни месяца</label>
+                <label><input type="radio" name="kind" value="once" {{if eq .Form.Kind "once"}}checked{{end}}> Разовое</label>
+            </div>
+
+            <div class="field">
+                <label>Время (ЧЧ:ММ)</label>
+                <input type="time" name="at_time" value="{{.Form.AtTime}}" placeholder="09:00">
+            </div>
+
+            <div class="notif-cal" data-kind="weekly">
+                <label class="field">Дни недели — протыкайте или протяните мышью</label>
+                <table class="cal">
+                    <tr class="cal-head"><th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th>Сб</th><th>Вс</th></tr>
+                    {{range .Form.Weekly}}<tr>{{range .}}<td><input type="checkbox" class="cal-in" id="dw{{.Value}}" name="day_week" value="{{.Value}}"{{if .Checked}} checked{{end}}><button type="button" class="cal-cell{{if .Checked}} on{{end}}" data-for="dw{{.Value}}">{{.Label}}</button></td>{{end}}</tr>{{end}}
+                </table>
+            </div>
+
+            <div class="notif-cal" data-kind="monthly">
+                <label class="field">Числа месяца — протыкайте или протяните мышью</label>
+                <table class="cal">
+                    <tr class="cal-head"><th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th>Сб</th><th>Вс</th></tr>
+                    {{range .Form.Monthly}}<tr>{{range .}}{{if .Value}}<td><input type="checkbox" class="cal-in" id="dm{{.Value}}" name="day_month" value="{{.Value}}"{{if .Checked}} checked{{end}}><button type="button" class="cal-cell{{if .Checked}} on{{end}}" data-for="dm{{.Value}}">{{.Label}}</button></td>{{else}}<td class="cal-blank"></td>{{end}}{{end}}</tr>{{end}}
+                </table>
+            </div>
+
+            <div class="notif-cal" data-kind="once">
+                <label class="field">Дата разового уведомления</label>
+                <input type="date" name="run_date" value="{{.Form.RunDate}}">
+                <p class="readonly-hint">Уйдёт один раз в этот день и это время. Прошедшую дату форма не сохранит.</p>
+            </div>
+
+            <label class="field">Чаты</label>
+            {{if .Form.Chats}}
+            <div class="days">
+                {{range .Form.Chats}}<label><input type="checkbox" name="chat" value="{{.Key}}" {{if .Checked}}checked{{end}}> {{.Label}}</label>{{end}}
+            </div>
+            {{else}}
+            <p class="error">Ни один чат не подключён: заполните TG_WAREHOUSE_CHAT_ID или TG_COMMON_CHAT_ID.</p>
+            {{end}}
+
+            <p>
+                <button type="submit" class="btn">Сохранить</button>
+                {{if .Editing}}<a class="btn btn-secondary" href="/tasks/notifications">Отменить правку</a>{{end}}
+            </p>
+        </form>
+    </fieldset>
+
+    {{if .Rows}}
+    <table>
+        <thead>
+            <tr>
+                <th>Когда</th>
+                <th>Текст</th>
+                <th>Чаты</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Rows}}
+            <tr>
+                <td>{{.Schedule}}</td>
+                <td>{{.Text}}</td>
+                <td>{{.Chats}}</td>
+                <td>
+                    <a class="btn btn-secondary" href="/tasks/notifications?id={{.ID}}">Изменить</a>
+                    <form method="POST" action="/tasks/notifications" onsubmit="return confirm('Удалить уведомление?');">
+                        <input type="hidden" name="action" value="delete">
+                        <input type="hidden" name="id" value="{{.ID}}">
+                        <button type="submit" class="btn-danger">Удалить</button>
+                    </form>
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+    {{else}}
+    <p class="empty">Общих уведомлений нет: заполните форму выше — бот начнёт присылать по расписанию.</p>
+    {{end}}
+
+    <a class="back" href="/tasks">← К задачам</a>
+    
 </body>
 
 </html>
