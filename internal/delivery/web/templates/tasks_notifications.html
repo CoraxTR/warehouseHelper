@@ -55,6 +55,7 @@
                 <label><input type="radio" name="kind" value="daily" {{if eq .Form.Kind "daily"}}checked{{end}}> Каждый день</label>
                 <label><input type="radio" name="kind" value="weekly" {{if eq .Form.Kind "weekly"}}checked{{end}}> Дни недели</label>
                 <label><input type="radio" name="kind" value="monthly" {{if eq .Form.Kind "monthly"}}checked{{end}}> Дни месяца</label>
+                <label><input type="radio" name="kind" value="once" {{if eq .Form.Kind "once"}}checked{{end}}> Разовое</label>
             </div>
 
             <div class="field">
@@ -62,14 +63,24 @@
                 <input type="time" name="at_time" value="{{.Form.AtTime}}" placeholder="09:00">
             </div>
 
-            <label class="field">Дни недели — для «Дни недели»</label>
-            <div class="days">
-                {{range .Form.Weekly}}<label><input type="checkbox" name="day_week" value="{{.Value}}" {{if .Checked}}checked{{end}}> {{.Label}}</label>{{end}}
+            <div class="notif-cal" data-kind="weekly">
+                <label class="field">Дни недели — протыкайте или протяните мышью</label>
+                <table class="cal">
+                    {{range .Form.Weekly}}<tr>{{range .}}<td><input type="checkbox" class="cal-in" id="dw{{.Value}}" name="day_week" value="{{.Value}}"{{if .Checked}} checked{{end}}><button type="button" class="cal-cell{{if .Checked}} on{{end}}" data-for="dw{{.Value}}">{{.Label}}</button></td>{{end}}</tr>{{end}}
+                </table>
             </div>
 
-            <label class="field">Числа месяца — для «Дни месяца»</label>
-            <div class="days">
-                {{range .Form.Monthly}}<label><input type="checkbox" name="day_month" value="{{.Value}}" {{if .Checked}}checked{{end}}> {{.Label}}</label>{{end}}
+            <div class="notif-cal" data-kind="monthly">
+                <label class="field">Числа месяца — протыкайте или протяните мышью</label>
+                <table class="cal">
+                    {{range .Form.Monthly}}<tr>{{range .}}<td><input type="checkbox" class="cal-in" id="dm{{.Value}}" name="day_month" value="{{.Value}}"{{if .Checked}} checked{{end}}><button type="button" class="cal-cell{{if .Checked}} on{{end}}" data-for="dm{{.Value}}">{{.Label}}</button></td>{{end}}</tr>{{end}}
+                </table>
+            </div>
+
+            <div class="notif-cal" data-kind="once">
+                <label class="field">Дата разового уведомления</label>
+                <input type="date" name="run_date" value="{{.Form.RunDate}}">
+                <p class="readonly-hint">Уйдёт один раз в этот день и это время. Прошедшую дату форма не сохранит.</p>
             </div>
 
             <label class="field">Чаты</label>
@@ -121,6 +132,87 @@
     {{end}}
 
     <a class="back" href="/tasks">← К задачам</a>
+    <script>
+        // Мини-календари формы: показываем сетку выбранного вида, ячейки
+        // протыкиваются и протягиваются мышью. Ячейка — кнопка, выбор живёт в
+        // скрытом чекбоксе (форма уходит как раньше, без JS-сборки полей).
+        // ES5: браузеры склада старые, без addEventListener/classList.
+        (function () {
+            var kinds = document.getElementsByName('kind');
+            var panels = document.getElementsByClassName('notif-cal');
+
+            function currentKind() {
+                for (var i = 0; i < kinds.length; i++) {
+                    if (kinds[i].checked) { return kinds[i].value; }
+                }
+                return 'daily';
+            }
+
+            function showKind(kind) {
+                for (var i = 0; i < panels.length; i++) {
+                    panels[i].style.display = (panels[i].getAttribute('data-kind') === kind) ? '' : 'none';
+                }
+            }
+
+            function bind(el, ev, fn) {
+                if (el.addEventListener) { el.addEventListener(ev, fn, false); }
+                else if (el.attachEvent) { el.attachEvent('on' + ev, fn); }
+            }
+
+            for (var i = 0; i < kinds.length; i++) {
+                bind(kinds[i], 'change', function () { showKind(currentKind()); });
+            }
+            showKind(currentKind());
+
+            var dragging = false;
+            var paint = false;   // что рисуем: стартовая ячейка задаёт состояние
+            var startTable = null;
+
+            function cellOf(node) {
+                while (node && node !== document) {
+                    if (node.className && String(node.className).indexOf('cal-cell') >= 0) { return node; }
+                    node = node.parentNode;
+                }
+                return null;
+            }
+
+            function apply(cell, on) {
+                var input = document.getElementById(cell.getAttribute('data-for'));
+                if (input) { input.checked = on; }
+                cell.className = 'cal-cell' + (on ? ' on' : '');
+            }
+
+            function down(e) {
+                var ev = e || window.event;
+                var cell = cellOf(ev.target || ev.srcElement);
+                if (!cell) { return; }
+                var input = document.getElementById(cell.getAttribute('data-for'));
+                paint = !(input && input.checked);
+                dragging = true;
+                startTable = cell.parentNode.parentNode; // таблица ячейки
+                apply(cell, paint);
+                if (ev.preventDefault) { ev.preventDefault(); }
+                return false;
+            }
+
+            function over(e) {
+                if (!dragging) { return; }
+                var ev = e || window.event;
+                var cell = cellOf(ev.target || ev.srcElement);
+                if (!cell) { return; }
+                // Протяжка идёт только внутри своей сетки: недели и числа
+                // месяца не смешиваются.
+                if (cell.parentNode.parentNode !== startTable) { return; }
+                apply(cell, paint);
+            }
+
+            function up() { dragging = false; }
+
+            bind(document, 'mousedown', down);
+            bind(document, 'mouseover', over);
+            bind(document, 'mouseup', up);
+        })();
+    </script>
 </body>
 
 </html>

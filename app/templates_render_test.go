@@ -214,12 +214,15 @@ func TestTemplatesRender(t *testing.T) {
 				}},
 				"Form": map[string]any{
 					"ID": int64(1), "Text": "Открыть смену", "Kind": "weekly", "AtTime": "09:00",
-					"Weekly": []any{
+					"Weekly": []any{[]any{
 						map[string]any{"Value": 1, "Label": "Пн", "Checked": true},
 						map[string]any{"Value": 2, "Label": "Вт", "Checked": false},
-					},
-					"Monthly": []any{map[string]any{"Value": 1, "Label": "1", "Checked": false}},
-					"Chats":   []any{map[string]any{"Key": "warehouse", "Label": "Склад", "Checked": true}},
+					}},
+					"Monthly": []any{[]any{
+						map[string]any{"Value": 1, "Label": "1", "Checked": false},
+						map[string]any{"Value": 5, "Label": "5", "Checked": true},
+					}},
+					"Chats": []any{map[string]any{"Key": "warehouse", "Label": "Склад", "Checked": true}},
 				},
 			},
 		},

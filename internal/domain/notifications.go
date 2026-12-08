@@ -187,6 +187,23 @@ func WeekdayLabel(day int) string {
 	return labels[day-1]
 }
 
+// ParseRunDate — дата разового уведомления из текста: «15.12», «15.12.26»,
+// «15.12.2026», «2026-12-15». Без года берём текущий год от now; прошедшую
+// дату домен не подкручивает — её отсеивает валидация юзкейса.
+func ParseRunDate(s string, now time.Time) (time.Time, bool) {
+	text := strings.TrimSpace(s)
+	for _, layout := range []string{"02.01.2006", "02.01.06", "2006-01-02"} {
+		if day, err := time.ParseInLocation(layout, text, now.Location()); err == nil {
+			return DateOnly(day), true
+		}
+	}
+	if day, err := time.ParseInLocation("02.01", text, now.Location()); err == nil {
+		return time.Date(now.Year(), day.Month(), day.Day(), 0, 0, 0, 0, now.Location()), true
+	}
+
+	return time.Time{}, false
+}
+
 // DateOnly — день без времени в его же зоне: так хранится дата разового
 // уведомления (сравнение идёт по календарю, а не по моменту).
 func DateOnly(t time.Time) time.Time {

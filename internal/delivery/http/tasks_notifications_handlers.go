@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"warehouseHelper/internal/domain"
 	nucase "warehouseHelper/internal/notifications/usecase"
@@ -51,13 +52,16 @@ type notifChannelOption struct {
 }
 
 // notifForm — состояние формы: заполняется при ошибке валидации и при правке.
+// Дни идут строками по 7 — мини-календарь рисуется таблицей без JS-раскладки
+// (браузеры склада старые, grid там нет).
 type notifForm struct {
 	ID      int64
 	Text    string
 	Kind    string
 	AtTime  string
-	Weekly  []notifDayOption
-	Monthly []notifDayOption
+	RunDate string // «2006-01-02» для input[type=date]; пусто у остальных видов
+	Weekly  [][]notifDayOption
+	Monthly [][]notifDayOption
 	Chats   []notifChannelOption
 }
 
@@ -196,6 +200,7 @@ func (h *Handler) notifFormFrom(n domain.Notification) notifForm {
 		Text:    n.Text,
 		Kind:    string(n.Kind),
 		AtTime:  n.AtTime,
+		RunDate: notifRunDateValue(n.RunDate),
 		Weekly:  notifWeeklyOptions(n.Days),
 		Monthly: notifMonthlyOptions(n.Days),
 		Chats:   h.notifChannelOptions(n.Targets),
@@ -214,16 +219,25 @@ func (h *Handler) notifFromForm(r *http.Request) domain.Notification {
 		n.ID = id
 	}
 
-	// Дни берём из сетки своей периодичности: у «каждый день» их нет.
+	// Дни берём из сетки своей периодичности: у «каждый день» и «разового»
+	// их нет. Ячейки календаря — это чекбоксы day_week/day_month, протяжка
+	// ставит их так же, как одиночный клик.
 	switch n.Kind {
 	case domain.NotifKindWeekly:
 		n.Days = formDays(r.Form["day_week"])
 	case domain.NotifKindMonthly:
 		n.Days = formDays(r.Form["day_month"])
-	case domain.NotifKindDaily:
+	case domain.NotifKindDaily, domain.NotifKindOnce:
 		n.Days = nil
 	default:
-		// «Каждый день» дней не имеет: сетки на форме нет.
+		// Неизвестный вид отсеет валидация юзкейса.
+	}
+
+	// Дата разового: пустое поле — nil (валидация скажет «укажите дату»).
+	if n.Kind == domain.NotifKindOnce {
+		if day, err := time.ParseInLocation(time.DateOnly, r.FormValue("run_date"), procLoc); err == nil {
+			n.RunDate = &day
+		}
 	}
 
 	for _, key := range r.Form["chat"] {
@@ -244,29 +258,48 @@ func formDays(values []string) []int {
 }
 
 // notifWeeklyOptions — Пн..Вс.
-func notifWeeklyOptions(selected []int) []notifDayOption {
-	opts := make([]notifDayOption, 0, 7)
+func notifWeeklyOptions(selected []int) [][]notifDayOption {
+	row := make([]notifDayOption, 0, 7)
 	for day := 1; day <= 7; day++ {
-		opts = append(opts, notifDayOption{
+		row = append(row, notifDayOption{
 			Value:   day,
 			Label:   domain.WeekdayLabel(day),
 			Checked: containsDay(selected, day),
 		})
 	}
-	return opts
+	return [][]notifDayOption{row}
 }
 
 // notifMonthlyOptions — 1..31.
-func notifMonthlyOptions(selected []int) []notifDayOption {
-	opts := make([]notifDayOption, 0, 31)
+func notifMonthlyOptions(selected []int) [][]notifDayOption {
+	rows := make([][]notifDayOption, 0, 5)
+	row := make([]notifDayOption, 0, daysPerRow)
 	for day := 1; day <= 31; day++ {
-		opts = append(opts, notifDayOption{
+		row = append(row, notifDayOption{
 			Value:   day,
 			Label:   strconv.Itoa(day),
 			Checked: containsDay(selected, day),
 		})
+		if len(row) == daysPerRow {
+			rows = append(rows, row)
+			row = make([]notifDayOption, 0, daysPerRow)
+		}
 	}
-	return opts
+	if len(row) > 0 {
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// daysPerRow — ширина мини-календаря: неделя.
+const daysPerRow = 7
+
+// notifRunDateValue — дата разового для input[type=date] («2006-01-02»).
+func notifRunDateValue(d *time.Time) string {
+	if d == nil {
+		return ""
+	}
+	return d.Format(time.DateOnly)
 }
 
 // notifChannelOptions — подключённые чаты; отмечены выбранные в уведомлении.

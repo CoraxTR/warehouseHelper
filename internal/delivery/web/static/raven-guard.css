@@ -1367,3 +1367,21 @@ html.day .cal-delta { color: #9A6700; }
 /* Недельный учёт: месячного ряда нет — позиция помечается в названии */
 .cal-weekly { color: #C8A24A; font-style: italic; }
 html.day .cal-weekly { color: #8A6D1F; }
+
+/* Мини-календари формы «Уведомления»: ячейка — кнопка, выбор живёт в скрытом
+   чекбоксе; протяжка мышью ставит то же состояние, что стартовая ячейка. */
+.notif-cal { margin: 6px 0 12px; }
+.cal { border-collapse: separate; border-spacing: 4px; margin: 4px 0 8px; }
+.cal td { padding: 0; }
+.cal-in { display: none; }
+.cal-cell {
+    width: 34px; height: 30px; padding: 0;
+    font: inherit; line-height: 1; cursor: pointer;
+    background: #17171C; color: #D5D5DC;
+    border: 1px solid #2A2A33; border-radius: 4px;
+    -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none;
+}
+.cal-cell:hover { border-color: #C02832; }
+.cal-cell.on { background: #C02832; border-color: #C02832; color: #FFFFFF; }
+html.day .cal-cell { background: #FFFFFF; color: #000000; border-color: #C6CDD5; }
+html.day .cal-cell.on { background: #C02832; color: #FFFFFF; border-color: #C02832; }
