@@ -145,6 +145,12 @@ func (pg *PGClient) ListNotifications(ctx context.Context, scope domain.NotifSco
 	return pg.queryNotifications(ctx, `WHERE n.scope = $1`, string(scope))
 }
 
+// ListAllNotifications — все уведомления: проход планировщика (и общие, и
+// личные). Отбор по расписанию делает домен, репозиторий только отдаёт строки.
+func (pg *PGClient) ListAllNotifications(ctx context.Context) ([]domain.Notification, error) {
+	return pg.queryNotifications(ctx, "")
+}
+
 // queryNotifications — выборка уведомлений одним запросом с получателями
 // (LEFT JOIN) и сборкой строк в памяти: получателей не больше трёх, отдельный
 // запрос на каждого не нужен.
