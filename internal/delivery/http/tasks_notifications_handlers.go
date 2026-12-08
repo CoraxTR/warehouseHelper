@@ -277,7 +277,7 @@ func notifMonthlyOptions(selected []int, now time.Time) [][]notifDayOption {
 	row := make([]notifDayOption, 0, daysPerRow)
 	// Пустые клетки до 1-го числа: числа встают под своим днём недели, как в
 	// обычном календаре.
-	for i := 0; i < offset; i++ {
+	for range offset {
 		row = append(row, notifDayOption{})
 	}
 	for day := 1; day <= 31; day++ {
