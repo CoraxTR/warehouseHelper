@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"warehouseHelper/internal/domain"
@@ -46,6 +47,13 @@ type UseCase struct {
 	repo   Repository
 	notify Notifier
 
+	// Диалог личных уведомлений в личке бота (bot.go): шов бота и черновики по
+	// chat_id. Черновик живёт в памяти: рестарт теряет незаконченный диалог,
+	// сохранённые уведомления остаются в БД.
+	mu     sync.Mutex
+	bot    BotSender
+	drafts map[int64]*draft
+
 	// now — часы юзкейса (в тестах подменяются). Время локальное: расписание
 	// задаётся по часам склада, как у остальных модулей проекта.
 	now func() time.Time
@@ -58,6 +66,7 @@ func New(repo Repository, notify Notifier) *UseCase {
 		repo:   repo,
 		notify: notify,
 		now:    time.Now,
+		drafts: make(map[int64]*draft),
 	}
 }
 

@@ -211,19 +211,10 @@ func (n *Notifier) EditKeyboard(ctx context.Context, chatID, messageID int64, ro
 		return nil
 	}
 
-	keyboard := make([][]map[string]string, 0, len(rows))
-	for _, row := range rows {
-		buttons := make([]map[string]string, 0, len(row))
-		for _, b := range row {
-			buttons = append(buttons, map[string]string{fieldText: b.Text, fieldCallbackData: b.CallbackData})
-		}
-		keyboard = append(keyboard, buttons)
-	}
-
 	return n.postJSON(ctx, "editMessageReplyMarkup", map[string]any{
 		fieldChatID:      chatID,
 		fieldMessageID:   messageID,
-		fieldReplyMarkup: map[string]any{fieldInlineKbd: keyboard},
+		fieldReplyMarkup: map[string]any{fieldInlineKbd: inlineKeyboard(rows)},
 	})
 }
 
@@ -431,6 +422,52 @@ func (n *Notifier) SendDetails(ctx context.Context, chatID int64, text string) e
 		return nil
 	}
 	return n.sendMessage(ctx, chatID, text)
+}
+
+// SendToChat отправляет текст с inline-клавиатурой в произвольный чат и
+// возвращает message_id — по нему диалог личных уведомлений правит сообщение
+// на следующем шаге. buttons пустой — сообщение без клавиатуры. Текст —
+// обычный, без разметки. Без токена или chat_id — no-op (0, nil).
+func (n *Notifier) SendToChat(ctx context.Context, chatID int64, text string, buttons [][]domain.TGButton) (int64, error) {
+	if n.botToken == "" || chatID == 0 {
+		return 0, nil
+	}
+
+	payload := map[string]any{fieldChatID: chatID, fieldText: text}
+	if len(buttons) > 0 {
+		payload[fieldReplyMarkup] = map[string]any{fieldInlineKbd: inlineKeyboard(buttons)}
+	}
+	return n.postJSONResult(ctx, "sendMessage", payload)
+}
+
+// EditMessage заменяет текст и inline-кнопки сообщения — шаги диалога личных
+// уведомлений живут в ОДНОМ сообщении, чат не засоряется. Пустой buttons —
+// кнопки снимаются. Без токена, chat_id или message_id — no-op.
+func (n *Notifier) EditMessage(ctx context.Context, chatID, messageID int64, text string, buttons [][]domain.TGButton) error {
+	if n.botToken == "" || chatID == 0 || messageID == 0 {
+		return nil
+	}
+
+	payload := map[string]any{
+		fieldChatID:      chatID,
+		fieldMessageID:   messageID,
+		fieldText:        text,
+		fieldReplyMarkup: map[string]any{fieldInlineKbd: inlineKeyboard(buttons)},
+	}
+	return n.postJSON(ctx, "editMessageText", payload)
+}
+
+// inlineKeyboard — кнопки domain.TGButton в формат Bot API.
+func inlineKeyboard(rows [][]domain.TGButton) [][]map[string]string {
+	keyboard := make([][]map[string]string, 0, len(rows))
+	for _, row := range rows {
+		buttons := make([]map[string]string, 0, len(row))
+		for _, b := range row {
+			buttons = append(buttons, map[string]string{fieldText: b.Text, fieldCallbackData: b.CallbackData})
+		}
+		keyboard = append(keyboard, buttons)
+	}
+	return keyboard
 }
 
 // SendDetailsRich — rich-сообщение в конкретный чат (ответ на /discounts).

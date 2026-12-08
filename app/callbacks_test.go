@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"warehouseHelper/internal/notifications/usecase"
 	"warehouseHelper/internal/telegram"
 )
 
@@ -28,6 +29,15 @@ func (s *stubTasks) HandleDone(_ context.Context, callbackQueryID string, chatID
 
 func (s *stubTasks) HandleWho(_ context.Context, callbackQueryID string, chatID, messageID, taskID, employeeID int64) error {
 	s.calls = append(s.calls, fmt.Sprintf("who:%s:%d:%d:%d:%d", callbackQueryID, chatID, messageID, taskID, employeeID))
+
+	return nil
+}
+
+// stubNotifications — кнопки диалога личных уведомлений в тесте диспетчера.
+type stubNotifications struct{ calls []string }
+
+func (s *stubNotifications) HandleCallback(_ context.Context, cb usecase.BotCallback) error {
+	s.calls = append(s.calls, fmt.Sprintf("notif:%s:%d:%d:%s", cb.ID, cb.ChatID, cb.MessageID, cb.Data))
 
 	return nil
 }
@@ -61,6 +71,7 @@ func TestHandleCallbackRoutes(t *testing.T) {
 		{"выбор сотрудника", "task_who:7:3", []string{"who:cb-1:-1005:777:7:3"}},
 		{"пропуск рассылки", "ds:skip", []string{"skip:cb-1:-1005:777"}},
 		{"переделать фото", "ds:ph:p1@2026-09-23", []string{"redo:cb-1:-1005:777:ds:ph:p1@2026-09-23"}},
+		{"кнопка уведомлений", "nt:new", []string{"notif:cb-1:-1005:777:nt:new"}},
 		{"чужие данные", "some_button:1", nil},
 		{"пустые данные", "", nil},
 		{"битые данные задачи", "task_done:семь", nil},
@@ -68,13 +79,14 @@ func TestHandleCallbackRoutes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.title, func(t *testing.T) {
 			complaints, tasks, mailing := &stubComplaints{}, &stubTasks{}, &stubMailing{}
+			notifications := &stubNotifications{}
 			cb := telegram.CallbackQuery{ID: "cb-1", ChatID: -1005, MessageID: 777, Data: tt.data}
 
-			if err := handleCallback(context.Background(), complaints, tasks, mailing, cb); err != nil {
+			if err := handleCallback(context.Background(), complaints, tasks, mailing, notifications, cb); err != nil {
 				t.Fatalf("диспетчер: %v", err)
 			}
 
-			got := append(append(append([]string{}, complaints.calls...), tasks.calls...), mailing.calls...)
+			got := append(append(append(append([]string{}, complaints.calls...), tasks.calls...), mailing.calls...), notifications.calls...)
 			if len(got) != len(tt.want) {
 				t.Fatalf("вызовы %v, want %v", got, tt.want)
 			}

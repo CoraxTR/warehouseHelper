@@ -43,6 +43,12 @@ type Message struct {
 	MessageID        int64
 	ReplyToMessageID int64
 	PhotoFileID      string
+	// FromUsername/FromName — кто написал (личные уведомления: подпись
+	// владельца в карточке правки и в логе). IsPrivate — сообщение из лички:
+	// личные уведомления ставятся только там, в группах /start молчит.
+	FromUsername string
+	FromName     string
+	IsPrivate    bool
 }
 
 // MessageHandler обрабатывает одно текстовое сообщение (бот-команду).
@@ -99,7 +105,15 @@ type tgMsg struct {
 }
 
 type tgChat struct {
-	ID int64 `json:"id"`
+	ID   int64  `json:"id"`
+	Type string `json:"type"` // private/group/supergroup/channel
+}
+
+// tgFrom — автор сообщения: username и имя нужны личным уведомлениям.
+type tgFrom struct {
+	ID        int64  `json:"id"`
+	Username  string `json:"username"`
+	FirstName string `json:"first_name"`
 }
 
 // tgMessage — текстовое сообщение боту: chat (куда отвечать) и text (текст
@@ -115,6 +129,31 @@ type tgMessage struct {
 	ReplyTo *tgMsg `json:"reply_to_message"`
 	// Photo — размеры снимка от меньшего к большему: берём последний.
 	Photo []tgPhotoSize `json:"photo"`
+	// From — автор сообщения (у сообщений боту есть всегда).
+	From *tgFrom `json:"from"`
+}
+
+// chatTypePrivate — тип чата «личка» в Bot API: только там ставятся личные
+// уведомления (/start в группах молчит — решение владельца 08.12.2026).
+const chatTypePrivate = "private"
+
+// fromName — имя автора для карточки: имя, иначе username, иначе «сотрудник».
+func fromName(from *tgFrom) string {
+	if from == nil {
+		return ""
+	}
+	if from.FirstName != "" {
+		return from.FirstName
+	}
+	return from.Username
+}
+
+// fromUsername — @username автора без собаки (может быть пустым).
+func fromUsername(from *tgFrom) string {
+	if from == nil {
+		return ""
+	}
+	return from.Username
 }
 
 // tgPhotoSize — один размер фото в message.photo.
@@ -231,7 +270,15 @@ func (p *Poller) handleMessage(ctx context.Context, u tgUpdate) {
 	if p.messageHandler == nil {
 		return
 	}
-	out := Message{ChatID: msg.Chat.ID, Text: msg.Text, MessageID: msg.MessageID, PhotoFileID: photo}
+	out := Message{
+		ChatID:       msg.Chat.ID,
+		Text:         msg.Text,
+		MessageID:    msg.MessageID,
+		PhotoFileID:  photo,
+		IsPrivate:    msg.Chat.Type == chatTypePrivate,
+		FromUsername: fromUsername(msg.From),
+		FromName:     fromName(msg.From),
+	}
 	if msg.ReplyTo != nil {
 		out.ReplyToMessageID = msg.ReplyTo.MessageID
 	}

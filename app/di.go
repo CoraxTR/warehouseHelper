@@ -610,6 +610,7 @@ func (d *DIContainer) TasksUC() *tusecase.UseCase {
 func (d *DIContainer) NotificationsUC() *nucase.UseCase {
 	if d.notifUC == nil {
 		d.notifUC = nucase.New(d.OrdersRepository(), d.TelegramNotifier())
+		d.notifUC.SetBot(d.TelegramNotifier())
 	}
 
 	return d.notifUC
