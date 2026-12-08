@@ -106,19 +106,13 @@ func newBotUC(t *testing.T) (*UseCase, *fakeRepo, *fakeBot) {
 	return uc, repo, bot
 }
 
-// TestStartOnlyInPrivate — /start в группе молчит: личные уведомления ставятся
-// только в личке бота (решение владельца 08.12.2026).
-func TestStartOnlyInPrivate(t *testing.T) {
+// TestStartShowsKeyboard — /start в личке: приветствие и две кнопки. Тишину в
+// группах держит вызывающий (app.botMessageHandler) — сюда групповые сообщения
+// не доходят.
+func TestStartShowsKeyboard(t *testing.T) {
 	uc, _, bot := newBotUC(t)
 
-	if err := uc.HandleStart(context.Background(), -100500, false); err != nil {
-		t.Fatal(err)
-	}
-	if len(bot.sent) != 0 {
-		t.Fatalf("в группе бот ответил: %+v", bot.sent)
-	}
-
-	if err := uc.HandleStart(context.Background(), 777, true); err != nil {
+	if err := uc.HandleStart(context.Background(), 777); err != nil {
 		t.Fatal(err)
 	}
 	if len(bot.sent) != 1 {
@@ -135,7 +129,7 @@ func TestCreateDailyFlow(t *testing.T) {
 	ctx := context.Background()
 	const chat = int64(777)
 
-	if err := uc.HandleStart(ctx, chat, true); err != nil {
+	if err := uc.HandleStart(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
 	press(t, uc, chat, 10, ntNew)
@@ -178,13 +172,56 @@ func TestCreateDailyFlow(t *testing.T) {
 	}
 }
 
+// TestCreateOnceFlow — «Разовое»: дата обязательна, дальше время, сохранение с
+// датой. Прошедшую дату диалог не принимает и ждёт новую.
+func TestCreateOnceFlow(t *testing.T) {
+	uc, repo, bot := newBotUC(t)
+	ctx := context.Background()
+	const chat = int64(777)
+
+	if err := uc.HandleStart(ctx, chat); err != nil {
+		t.Fatal(err)
+	}
+	press(t, uc, chat, 10, "nt:new")
+	say(t, uc, chat, "Оплатить счёт")
+	press(t, uc, chat, 10, "nt:k:o")
+
+	// Прошедшая дата: диалог остаётся на шаге даты.
+	say(t, uc, chat, "01.01.2020")
+	if _, err := uc.HandleText(ctx, chat, "15.12.2027"); err != nil {
+		t.Fatal(err)
+	}
+	say(t, uc, chat, "10:00")
+	press(t, uc, chat, 10, "nt:c")
+
+	list, err := uc.Mine(ctx, chat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("уведомлений %d, ожидали 1", len(list))
+	}
+	n := list[0]
+	if n.Kind != domain.NotifKindOnce || n.RunDate == nil {
+		t.Fatalf("вид %q, дата %v — ожидали разовое с датой", n.Kind, n.RunDate)
+	}
+	if got := n.RunDate.Format("02.01.2006"); got != "15.12.2027" {
+		t.Fatalf("дата %s, ожидали 15.12.2027", got)
+	}
+	if n.AtTime != "10:00" {
+		t.Fatalf("время %s, ожидали 10:00", n.AtTime)
+	}
+	_ = repo
+	_ = bot
+}
+
 // TestWrongTimeKeepsDialog — кривое время не роняет шаг: диалог ждёт время снова.
 func TestWrongTimeKeepsDialog(t *testing.T) {
 	uc, _, bot := newBotUC(t)
 	ctx := context.Background()
 	const chat = int64(777)
 
-	if err := uc.HandleStart(ctx, chat, true); err != nil {
+	if err := uc.HandleStart(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
 	press(t, uc, chat, 10, ntNew)
@@ -206,7 +243,7 @@ func TestWeeklyDaysToggle(t *testing.T) {
 	ctx := context.Background()
 	const chat = int64(777)
 
-	if err := uc.HandleStart(ctx, chat, true); err != nil {
+	if err := uc.HandleStart(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
 	press(t, uc, chat, 10, ntNew)

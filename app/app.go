@@ -534,7 +534,13 @@ func (a *App) botMessageHandler() func(context.Context, telegram.Message) error 
 		// /start — личные уведомления: в личке приветствие с кнопками, в
 		// группах молчание (решение владельца 08.12.2026).
 		if isStartCommand(msg.Text) {
-			return notifUC.HandleStart(ctx, msg.ChatID, msg.IsPrivate)
+			if !msg.IsPrivate {
+				// В группах и каналах /start молчит: личные уведомления
+				// ставятся только в личке бота (решение владельца 08.12.2026).
+				return nil
+			}
+
+			return notifUC.HandleStart(ctx, msg.ChatID)
 		}
 		// Диалог личных уведомлений ждёт текст или время — забираем сообщение
 		// себе, иначе оно ушло бы в разбор команд.

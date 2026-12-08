@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"warehouseHelper/internal/domain"
 )
@@ -57,6 +58,7 @@ const (
 	ntKindDaily   = "nt:k:d" // каждый день
 	ntKindWeekly  = "nt:k:w" // дни недели
 	ntKindMonthly = "nt:k:m" // дни месяца
+	ntKindOnce    = "nt:k:o" // разовое: конкретная дата
 
 	ntDayPrefix = "nt:d:" // переключить день (номер)
 	ntDaysDone  = "nt:dd" // дни выбраны
@@ -82,17 +84,19 @@ const (
 	stepText    draftStep = iota // ждём текст уведомления
 	stepKind                     // ждём периодичность (кнопки)
 	stepDays                     // ждём дни (кнопки с галочками)
+	stepDate                     // ждём дату разового (ДД.ММ или с годом)
 	stepTime                     // ждём время ЧЧ:ММ
 	stepConfirm                  // ждём подтверждения (кнопки)
 )
 
 // draft — незаконченный диалог одного чата.
 type draft struct {
-	step   draftStep
-	text   string
-	kind   domain.NotifKind
-	days   []int
-	atTime string
+	step    draftStep
+	text    string
+	kind    domain.NotifKind
+	days    []int
+	atTime  string
+	runDate *time.Time // разовое: конкретная дата
 
 	// editID > 0 — правим существующее уведомление: шаг запущен из карточки
 	// правки, по завершении возвращаемся в карточку, а не идём по шагам создания.
@@ -104,13 +108,12 @@ type draft struct {
 
 // ---- Вход из бота ----
 
-// HandleStart — /start в личке: приветствие и кнопки. В группах и каналах
-// молчит (решение владельца 08.12.2026): личные уведомления ставятся только в
-// личке, иначе сотрудник ждал бы напоминание в общем чате.
-//
-//nolint:revive // isPrivate — свойство апдейта (личка/группа), не режим работы сценария
-func (uc *UseCase) HandleStart(ctx context.Context, chatID int64, isPrivate bool) error {
-	if uc.bot == nil || !isPrivate {
+// HandleStart — /start в личке: приветствие и кнопки. Приватность чата
+// проверяет вызывающий (app.botMessageHandler): в группах /start молчит —
+// личные уведомления ставятся только в личке (решение владельца 08.12.2026),
+// иначе сотрудник ждал бы напоминание в общем чате.
+func (uc *UseCase) HandleStart(ctx context.Context, chatID int64) error {
+	if uc.bot == nil {
 		return nil
 	}
 	uc.dropDraft(chatID)
@@ -139,10 +142,12 @@ func (uc *UseCase) HandleText(ctx context.Context, chatID int64, text string) (b
 	switch d.step {
 	case stepText:
 		return true, uc.takeText(ctx, chatID, d, text)
+	case stepDate:
+		return true, uc.takeDate(ctx, chatID, d, text)
 	case stepTime:
 		return true, uc.takeTime(ctx, chatID, d, text)
 	case stepKind, stepDays, stepConfirm:
-		// Эти шаги ждут кнопку, а не текст: сообщение разбирают команды.
+		// Эти шаги ждут кнопку, а не текст.
 		return false, nil
 	}
 
@@ -265,6 +270,7 @@ func (uc *UseCase) saveDraft(ctx context.Context, chatID int64, d *draft) error 
 		Kind:        d.kind,
 		AtTime:      d.atTime,
 		Days:        d.days,
+		RunDate:     d.runDate,
 	}
 	if err := uc.Save(ctx, n); err != nil {
 		return err
@@ -298,6 +304,8 @@ func (uc *UseCase) HandleCallback(ctx context.Context, cb BotCallback) error {
 		return uc.takeKind(ctx, cb, domain.NotifKindWeekly)
 	case cb.Data == ntKindMonthly:
 		return uc.takeKind(ctx, cb, domain.NotifKindMonthly)
+	case cb.Data == ntKindOnce:
+		return uc.takeKind(ctx, cb, domain.NotifKindOnce)
 	case strings.HasPrefix(cb.Data, ntDayPrefix):
 		return uc.toggleDay(ctx, cb)
 	case cb.Data == ntDaysDone:
@@ -387,6 +395,14 @@ func (uc *UseCase) takeKind(ctx context.Context, cb BotCallback, kind domain.Not
 		return uc.edit(ctx, cb.ChatID, d.messageID, timePrompt, cancelRow)
 	}
 
+	if kind == domain.NotifKindOnce {
+		d.days = nil
+		d.step = stepDate
+		uc.putDraft(cb.ChatID, d)
+
+		return uc.edit(ctx, cb.ChatID, d.messageID, datePrompt, cancelRow)
+	}
+
 	d.step = stepDays
 	uc.putDraft(cb.ChatID, d)
 
@@ -443,6 +459,30 @@ func (uc *UseCase) daysDone(ctx context.Context, cb BotCallback) error {
 	return uc.edit(ctx, cb.ChatID, d.messageID, timePrompt, cancelRow)
 }
 
+// takeDate — дата разового из текста: «15.12», «15.12.26», «15.12.2026»,
+// «2026-12-15». Прошедшую дату не принимаем — просим с годом.
+func (uc *UseCase) takeDate(ctx context.Context, chatID int64, d *draft, raw string) error {
+	day, ok := domain.ParseRunDate(raw, uc.now())
+	if !ok {
+		return uc.edit(ctx, chatID, d.messageID, dateBadText, cancelRow)
+	}
+	if day.Before(domain.DateOnly(uc.now())) {
+		return uc.edit(ctx, chatID, d.messageID, datePastText, cancelRow)
+	}
+	d.runDate = &day
+	if d.afterEdit {
+		if err := uc.saveDraft(ctx, chatID, d); err != nil {
+			return uc.edit(ctx, chatID, d.messageID, saveErrorText(err), cancelRow)
+		}
+
+		return uc.showCardForDraft(ctx, chatID, d)
+	}
+	d.step = stepTime
+	uc.putDraft(chatID, d)
+
+	return uc.edit(ctx, chatID, d.messageID, timePrompt, cancelRow)
+}
+
 // takeTime — приняли время: карточка подтверждения (или сохранение правки).
 func (uc *UseCase) takeTime(ctx context.Context, chatID int64, d *draft, raw string) error {
 	norm, ok := domain.NormalizeClock(raw)
@@ -481,7 +521,7 @@ func (uc *UseCase) confirmDraft(ctx context.Context, cb BotCallback) error {
 	uc.dropDraft(cb.ChatID)
 
 	return uc.edit(ctx, cb.ChatID, cb.MessageID,
-		"Готово. Уведомление сохранено:\n\n"+d.text+"\n\nКогда: "+ScheduleText(d.kind, d.days, d.atTime), listRow)
+		"Готово. Уведомление сохранено:\n\n"+d.text+"\n\nКогда: "+ScheduleText(d.kind, d.days, d.atTime, d.runDate), listRow)
 }
 
 // ---- Черновики и мелкие швы ----
@@ -597,7 +637,10 @@ const (
 )
 
 const (
-	timePrompt = "Во сколько отправлять? Пришли время в формате ЧЧ:ММ, например 08:30."
+	timePrompt   = "Во сколько отправлять? Пришли время в формате ЧЧ:ММ, например 08:30."
+	datePrompt   = "Какого числа отправить? Пришли дату: ДД.ММ или ДД.ММ.ГГГГ (например 15.12.2026)."
+	dateBadText  = "Дату не разобрал. Пришли так: 15.12 или 15.12.2026."
+	datePastText = "Эта дата уже прошла. Пришли будущую — лучше с годом: 15.12.2027."
 
 	maxListItems  = 20
 	listTextLimit = 60
@@ -611,6 +654,7 @@ var (
 	}, {
 		{Text: "Дни недели", CallbackData: ntKindWeekly},
 		{Text: "Дни месяца", CallbackData: ntKindMonthly},
+		{Text: "Разовое", CallbackData: ntKindOnce},
 	}, {
 		{Text: btnCancel, CallbackData: ntCancel},
 	}}
@@ -662,7 +706,11 @@ func daysKeyboard(d *draft) [][]domain.TGButton {
 
 	maxDay := maxDayNumber(d.kind)
 	for day := 1; day <= maxDay; day++ {
-		row = append(row, domain.TGButton{Text: dayLabel(d.kind, day, containsIntInt(d.days, day)), CallbackData: ntDayPrefix + strconv.Itoa(day)})
+		label := dayName(d.kind, day)
+		if containsIntInt(d.days, day) {
+			label = "✅ " + label
+		}
+		row = append(row, domain.TGButton{Text: label, CallbackData: ntDayPrefix + strconv.Itoa(day)})
 		if len(row) == daysPerRow {
 			rows = append(rows, row)
 			row = nil
@@ -678,19 +726,14 @@ func daysKeyboard(d *draft) [][]domain.TGButton {
 	})
 }
 
-// dayLabel — подпись дня в сетке: галочка у выбранного.
-//
-//nolint:revive // checked — не ветвление логики, а выбор подписи кнопки
-func dayLabel(kind domain.NotifKind, day int, checked bool) string {
-	label := strconv.Itoa(day)
+// dayName — подпись дня в сетке без отметки выбора (галочку ставит тот, кто
+// рисует кнопку: так у подписи нет управляющего флага).
+func dayName(kind domain.NotifKind, day int) string {
 	if kind == domain.NotifKindWeekly {
-		label = domain.WeekdayLabel(day)
-	}
-	if checked {
-		return "✅ " + label
+		return domain.WeekdayLabel(day)
 	}
 
-	return label
+	return strconv.Itoa(day)
 }
 
 // maxDayNumber — верхняя граница сетки: 31 число или 7 дней недели.
@@ -704,7 +747,7 @@ func maxDayNumber(kind domain.NotifKind) int {
 
 // confirmText — карточка черновика перед сохранением.
 func confirmText(d *draft) string {
-	return "Проверь уведомление:\n\n" + d.text + "\n\nКогда: " + ScheduleText(d.kind, d.days, d.atTime)
+	return "Проверь уведомление:\n\n" + d.text + "\n\nКогда: " + ScheduleText(d.kind, d.days, d.atTime, d.runDate)
 }
 
 // notificationCard — карточка сохранённого уведомления.
@@ -714,8 +757,8 @@ func notificationCard(n *domain.Notification) string {
 
 // ScheduleText — расписание словами для карточек и списка (та же фраза, что на
 // странице: один источник — domain.Description).
-func ScheduleText(kind domain.NotifKind, days []int, atTime string) string {
-	n := domain.Notification{Kind: kind, Days: days, AtTime: atTime}
+func ScheduleText(kind domain.NotifKind, days []int, atTime string, runDate *time.Time) string {
+	n := domain.Notification{Kind: kind, Days: days, AtTime: atTime, RunDate: runDate}
 
 	return n.Description()
 }

@@ -131,6 +131,29 @@ func TestNotificationDescription(t *testing.T) {
 	}
 }
 
+// TestSlotForOnce — разовое уведомление срабатывает только в свою дату и
+// ничего не досылает на следующий день.
+func TestSlotForOnce(t *testing.T) {
+	msk := time.FixedZone("MSK", 3*60*60)
+	runDate := time.Date(2026, time.December, 15, 0, 0, 0, 0, msk)
+	n := Notification{Kind: NotifKindOnce, AtTime: "09:00", RunDate: &runDate}
+
+	slot, ok := n.SlotFor(time.Date(2026, time.December, 15, 9, 5, 0, 0, msk))
+	if !ok || !slot.Equal(time.Date(2026, time.December, 15, 9, 0, 0, 0, msk)) {
+		t.Fatalf("день разового: %v (%v)", slot, ok)
+	}
+
+	if _, ok := n.SlotFor(time.Date(2026, time.December, 16, 9, 5, 0, 0, msk)); ok {
+		t.Fatal("на следующий день разовое отправляться не должно")
+	}
+	if _, ok := (Notification{Kind: NotifKindOnce, AtTime: "09:00"}).SlotFor(runDate); ok {
+		t.Fatal("без даты разовое не отправляется")
+	}
+	if got := n.Description(); got != "однократно 15.12.2026 в 09:00" {
+		t.Fatalf("описание разового: %q", got)
+	}
+}
+
 func TestNormalizeClock(t *testing.T) {
 	ok := map[string]string{
 		"9:00":  "09:00",

@@ -39,6 +39,10 @@ const (
 	NotifKindMonthly NotifKind = "monthly"
 	// NotifKindWeekly — в заданные дни недели (1 = Пн ... 7 = Вс).
 	NotifKindWeekly NotifKind = "weekly"
+	// NotifKindOnce — один раз: конкретная дата (RunDate) и время. После этой
+	// даты уведомление не отправляется; догон на следующий день НЕ делается —
+	// напоминание ко вчерашней дате бессмысленно.
+	NotifKindOnce NotifKind = "once"
 )
 
 // NotifTarget — получатель уведомления.
@@ -90,7 +94,10 @@ type Notification struct {
 	// AtTime — время дня «ЧЧ:ММ» по локальным часам склада.
 	AtTime string
 	// Days — числа месяца (monthly) или дни недели (weekly, 1..7).
-	Days      []int
+	Days []int
+	// RunDate — дата разового уведомления (once), только день без времени
+	// в локальной зоне склада. У остальных видов nil.
+	RunDate   *time.Time
 	CreatedAt time.Time
 	Targets   []NotifTargetState
 }
@@ -118,6 +125,11 @@ func (n Notification) SlotFor(now time.Time) (time.Time, bool) {
 		return dateAt(now, hh, mm), true
 	case NotifKindMonthly:
 		if !containsInt(EffectiveMonthDays(n.Days, now), now.Day()) {
+			return time.Time{}, false
+		}
+		return dateAt(now, hh, mm), true
+	case NotifKindOnce:
+		if n.RunDate == nil || !SameDate(*n.RunDate, now) {
 			return time.Time{}, false
 		}
 		return dateAt(now, hh, mm), true
@@ -175,10 +187,54 @@ func WeekdayLabel(day int) string {
 	return labels[day-1]
 }
 
+// ParseRunDate — дата разового уведомления из текста: «15.12», «15.12.26»,
+// «15.12.2026», «2026-12-15». Без года берём текущий год от now; прошедшую
+// дату домен не подкручивает — её отсеивает валидация юзкейса.
+func ParseRunDate(s string, now time.Time) (time.Time, bool) {
+	text := strings.TrimSpace(s)
+	for _, layout := range []string{"02.01.2006", "02.01.06", time.DateOnly} {
+		if day, err := time.ParseInLocation(layout, text, now.Location()); err == nil {
+			return DateOnly(day), true
+		}
+	}
+	if day, err := time.ParseInLocation("02.01", text, now.Location()); err == nil {
+		return time.Date(now.Year(), day.Month(), day.Day(), 0, 0, 0, 0, now.Location()), true
+	}
+
+	return time.Time{}, false
+}
+
+// DateOnly — день без времени в его же зоне: так хранится дата разового
+// уведомления (сравнение идёт по календарю, а не по моменту).
+func DateOnly(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+}
+
+// SameDate — один и тот же календарный день в зоне a.
+func SameDate(a, b time.Time) bool {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.In(a.Location()).Date()
+	return ay == by && am == bm && ad == bd
+}
+
+// RunDateText — дата разового уведомления «ДД.ММ.ГГГГ»; nil — пусто.
+func (n Notification) RunDateText() string {
+	if n.RunDate == nil {
+		return ""
+	}
+	return n.RunDate.Format("02.01.2006")
+}
+
 // Description — расписание словами для страницы и сообщений бота:
 // «каждый день в 09:00», «5 и 20 числа в 10:00», «Пн, Чт в 08:30».
 func (n Notification) Description() string {
 	switch n.Kind {
+	case NotifKindOnce:
+		if n.RunDate == nil {
+			return "дата не выбрана"
+		}
+		return fmt.Sprintf("однократно %s в %s", n.RunDateText(), n.AtTime)
 	case NotifKindDaily:
 		return fmt.Sprintf("каждый день в %s", n.AtTime)
 	case NotifKindWeekly:
