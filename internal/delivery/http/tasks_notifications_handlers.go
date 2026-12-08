@@ -188,7 +188,7 @@ func (h *Handler) emptyNotifForm() notifForm {
 		Kind:    string(domain.NotifKindDaily),
 		AtTime:  "09:00",
 		Weekly:  notifWeeklyOptions(nil),
-		Monthly: notifMonthlyOptions(nil),
+		Monthly: notifMonthlyOptions(nil, time.Now()),
 		Chats:   h.notifChannelOptions(nil),
 	}
 }
@@ -202,7 +202,7 @@ func (h *Handler) notifFormFrom(n domain.Notification) notifForm {
 		AtTime:  n.AtTime,
 		RunDate: notifRunDateValue(n.RunDate),
 		Weekly:  notifWeeklyOptions(n.Days),
-		Monthly: notifMonthlyOptions(n.Days),
+		Monthly: notifMonthlyOptions(n.Days, time.Now()),
 		Chats:   h.notifChannelOptions(n.Targets),
 	}
 }
@@ -271,9 +271,15 @@ func notifWeeklyOptions(selected []int) [][]notifDayOption {
 }
 
 // notifMonthlyOptions — 1..31.
-func notifMonthlyOptions(selected []int) [][]notifDayOption {
-	rows := make([][]notifDayOption, 0, 5)
+func notifMonthlyOptions(selected []int, now time.Time) [][]notifDayOption {
+	offset := domain.MonthWeekOffset(now)
+	rows := make([][]notifDayOption, 0, 6)
 	row := make([]notifDayOption, 0, daysPerRow)
+	// Пустые клетки до 1-го числа: числа встают под своим днём недели, как в
+	// обычном календаре.
+	for i := 0; i < offset; i++ {
+		row = append(row, notifDayOption{})
+	}
 	for day := 1; day <= 31; day++ {
 		row = append(row, notifDayOption{
 			Value:   day,
