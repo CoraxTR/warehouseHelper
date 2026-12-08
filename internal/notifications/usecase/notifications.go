@@ -10,7 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -297,7 +297,7 @@ func (uc *UseCase) validate(n *domain.Notification) error {
 		if len(targets) == 0 {
 			return ErrNoChats
 		}
-		sort.Slice(targets, func(i, j int) bool { return targets[i].Key < targets[j].Key })
+		slices.SortFunc(targets, func(a, b domain.NotifTargetState) int { return strings.Compare(string(a.Key), string(b.Key)) })
 		n.Targets = targets
 		return nil
 	case domain.NotifScopePersonal:
@@ -345,6 +345,7 @@ func cleanDays(days []int, maxDay int) []int {
 		seen[d] = true
 		out = append(out, d)
 	}
-	sort.Ints(out)
+	slices.Sort(out)
+
 	return out
 }

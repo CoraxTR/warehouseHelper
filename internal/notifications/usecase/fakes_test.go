@@ -3,7 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
-	"sort"
+	"slices"
 	"testing"
 	"time"
 
@@ -66,9 +66,10 @@ func (r *fakeRepo) GetNotification(_ context.Context, id int64) (*domain.Notific
 		//nolint:nilnil // контракт порта: «строки нет» — (nil, nil)
 		return nil, nil
 	}
-	copy := *n
-	copy.Targets = append([]domain.NotifTargetState(nil), n.Targets...)
-	return &copy, nil
+	dup := *n
+	dup.Targets = append([]domain.NotifTargetState(nil), n.Targets...)
+
+	return &dup, nil
 }
 
 func (r *fakeRepo) ListNotifications(_ context.Context, scope domain.NotifScope, ownerChatID int64) ([]domain.Notification, error) {
@@ -87,7 +88,8 @@ func (r *fakeRepo) ListNotifications(_ context.Context, scope domain.NotifScope,
 }
 
 func (r *fakeRepo) ListAllNotifications(context.Context) ([]domain.Notification, error) {
-	out := make([]domain.Notification, 0)
+	all := r.sorted()
+	out := make([]domain.Notification, 0, len(all))
 	for _, n := range r.sorted() {
 		out = append(out, *n)
 	}
@@ -113,7 +115,7 @@ func (r *fakeRepo) sorted() []*domain.Notification {
 	for id := range r.rows {
 		ids = append(ids, id)
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	slices.Sort(ids)
 	out := make([]*domain.Notification, 0, len(ids))
 	for _, id := range ids {
 		out = append(out, r.rows[id])

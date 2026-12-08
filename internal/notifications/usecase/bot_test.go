@@ -46,7 +46,7 @@ func (b *fakeBot) AnswerCallback(_ context.Context, callbackID string) error {
 	return nil
 }
 
-func (b *fakeBot) AnswerCallbackAlert(_ context.Context, callbackID, text string) error {
+func (b *fakeBot) AnswerCallbackAlert(_ context.Context, _ string, text string) error {
 	b.alerts = append(b.alerts, text)
 
 	return nil

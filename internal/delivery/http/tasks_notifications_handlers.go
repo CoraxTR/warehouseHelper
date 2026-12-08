@@ -220,6 +220,8 @@ func (h *Handler) notifFromForm(r *http.Request) domain.Notification {
 		n.Days = formDays(r.Form["day_week"])
 	case domain.NotifKindMonthly:
 		n.Days = formDays(r.Form["day_month"])
+	case domain.NotifKindDaily:
+		n.Days = nil
 	default:
 		// «Каждый день» дней не имеет: сетки на форме нет.
 	}
