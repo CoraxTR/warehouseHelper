@@ -283,12 +283,15 @@ func (uc *UseCase) validate(n *domain.Notification) error {
 
 	// Разовое: дата обязательна и не в прошлом (сегодня можно — время решит,
 	// уйдёт ли оно сегодня). У остальных видов дата не хранится.
-	if n.Kind != domain.NotifKindOnce {
+	switch {
+	case n.Kind != domain.NotifKindOnce:
 		n.RunDate = nil
-	} else if n.RunDate == nil {
+	case n.RunDate == nil:
 		return ErrNoDate
-	} else if domain.DateOnly(*n.RunDate).Before(domain.DateOnly(uc.now())) {
+	case domain.DateOnly(*n.RunDate).Before(domain.DateOnly(uc.now())):
 		return ErrDateInPast
+	default:
+		// Дата на сегодня или позже: уйдёт, когда наступит её время.
 	}
 
 	switch n.Scope {

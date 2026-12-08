@@ -192,7 +192,7 @@ func WeekdayLabel(day int) string {
 // дату домен не подкручивает — её отсеивает валидация юзкейса.
 func ParseRunDate(s string, now time.Time) (time.Time, bool) {
 	text := strings.TrimSpace(s)
-	for _, layout := range []string{"02.01.2006", "02.01.06", "2006-01-02"} {
+	for _, layout := range []string{"02.01.2006", "02.01.06", time.DateOnly} {
 		if day, err := time.ParseInLocation(layout, text, now.Location()); err == nil {
 			return DateOnly(day), true
 		}
