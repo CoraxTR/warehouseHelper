@@ -111,7 +111,7 @@ type draft struct {
 // HandleStart — /start в личке: приветствие и кнопки. В группах и каналах
 // молчит (решение владельца 08.12.2026): личные уведомления ставятся только в
 // личке, иначе сотрудник ждал бы напоминание в общем чате.
-func (uc *UseCase) HandleStart(ctx context.Context, chatID int64, isPrivate bool) error { //nolint:revive // isPrivate — свойство апдейта, не режим сценария
+func (uc *UseCase) HandleStart(ctx context.Context, chatID int64, isPrivate bool) error {
 	if uc.bot == nil || !isPrivate {
 		return nil
 	}
@@ -722,7 +722,7 @@ func daysKeyboard(d *draft) [][]domain.TGButton {
 }
 
 // dayLabel — подпись дня в сетке: галочка у выбранного.
-func dayLabel(kind domain.NotifKind, day int, checked bool) string { //nolint:revive // checked — выбор подписи кнопки, не ветвление логики
+func dayLabel(kind domain.NotifKind, day int, checked bool) string {
 	label := strconv.Itoa(day)
 	if kind == domain.NotifKindWeekly {
 		label = domain.WeekdayLabel(day)
