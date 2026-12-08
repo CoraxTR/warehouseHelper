@@ -106,19 +106,13 @@ func newBotUC(t *testing.T) (*UseCase, *fakeRepo, *fakeBot) {
 	return uc, repo, bot
 }
 
-// TestStartOnlyInPrivate — /start в группе молчит: личные уведомления ставятся
-// только в личке бота (решение владельца 08.12.2026).
-func TestStartOnlyInPrivate(t *testing.T) {
+// TestStartShowsKeyboard — /start в личке: приветствие и две кнопки. Тишину в
+// группах держит вызывающий (app.botMessageHandler) — сюда групповые сообщения
+// не доходят.
+func TestStartShowsKeyboard(t *testing.T) {
 	uc, _, bot := newBotUC(t)
 
-	if err := uc.HandleStart(context.Background(), -100500, false); err != nil {
-		t.Fatal(err)
-	}
-	if len(bot.sent) != 0 {
-		t.Fatalf("в группе бот ответил: %+v", bot.sent)
-	}
-
-	if err := uc.HandleStart(context.Background(), 777, true); err != nil {
+	if err := uc.HandleStart(context.Background(), 777); err != nil {
 		t.Fatal(err)
 	}
 	if len(bot.sent) != 1 {
@@ -135,7 +129,7 @@ func TestCreateDailyFlow(t *testing.T) {
 	ctx := context.Background()
 	const chat = int64(777)
 
-	if err := uc.HandleStart(ctx, chat, true); err != nil {
+	if err := uc.HandleStart(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
 	press(t, uc, chat, 10, ntNew)
@@ -185,7 +179,7 @@ func TestCreateOnceFlow(t *testing.T) {
 	ctx := context.Background()
 	const chat = int64(777)
 
-	if err := uc.HandleStart(ctx, chat, true); err != nil {
+	if err := uc.HandleStart(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
 	press(t, uc, chat, 10, "nt:new")
@@ -227,7 +221,7 @@ func TestWrongTimeKeepsDialog(t *testing.T) {
 	ctx := context.Background()
 	const chat = int64(777)
 
-	if err := uc.HandleStart(ctx, chat, true); err != nil {
+	if err := uc.HandleStart(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
 	press(t, uc, chat, 10, ntNew)
@@ -249,7 +243,7 @@ func TestWeeklyDaysToggle(t *testing.T) {
 	ctx := context.Background()
 	const chat = int64(777)
 
-	if err := uc.HandleStart(ctx, chat, true); err != nil {
+	if err := uc.HandleStart(ctx, chat); err != nil {
 		t.Fatal(err)
 	}
 	press(t, uc, chat, 10, ntNew)
