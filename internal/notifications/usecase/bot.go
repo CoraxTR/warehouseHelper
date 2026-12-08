@@ -113,7 +113,7 @@ func (uc *UseCase) HandleStart(ctx context.Context, chatID int64, isPrivate bool
 	uc.dropDraft(chatID)
 
 	_, err := uc.bot.SendToChat(ctx, chatID, startText, [][]domain.TGButton{{
-		{Text: "Поставить личное уведомление", CallbackData: ntNew},
+		{Text: btnNewNotif, CallbackData: ntNew},
 	}, {
 		{Text: "Мои уведомления", CallbackData: ntList},
 	}})
@@ -138,9 +138,12 @@ func (uc *UseCase) HandleText(ctx context.Context, chatID int64, text string) (b
 		return true, uc.takeText(ctx, chatID, d, text)
 	case stepTime:
 		return true, uc.takeTime(ctx, chatID, d, text)
-	default:
+	case stepKind, stepDays, stepConfirm:
+		// Эти шаги ждут кнопку, а не текст: сообщение разбирают команды.
 		return false, nil
 	}
+
+	return false, nil
 }
 
 // showEditCard — карточка одного уведомления с кнопками правки полей.
@@ -537,7 +540,7 @@ func (uc *UseCase) edit(ctx context.Context, chatID, messageID int64, text strin
 }
 
 // parseFieldCallback разбирает «nt:f:<id>:<field>».
-func parseFieldCallback(data string) (int64, string, bool) {
+func parseFieldCallback(data string) (id int64, field string, ok bool) {
 	rest := strings.TrimPrefix(data, ntFieldPrefix)
 	idText, field, ok := strings.Cut(rest, ":")
 	if !ok {
@@ -585,6 +588,12 @@ func containsIntInt(list []int, v int) bool {
 
 // ---- Тексты и клавиатуры ----
 
+// Тексты кнопок — константами: goconst в CI считает повторы в пакете.
+const (
+	btnNewNotif = "Поставить личное уведомление"
+	btnCancel   = "Отмена"
+)
+
 const (
 	timePrompt = "Во сколько отправлять? Пришли время в формате ЧЧ:ММ, например 08:30."
 
@@ -593,16 +602,16 @@ const (
 )
 
 var (
-	cancelRow  = [][]domain.TGButton{{{Text: "Отмена", CallbackData: ntCancel}}}
+	cancelRow  = [][]domain.TGButton{{{Text: btnCancel, CallbackData: ntCancel}}}
 	listRow    = [][]domain.TGButton{{{Text: "Мои уведомления", CallbackData: ntList}}}
-	newRow     = [][]domain.TGButton{{{Text: "Поставить личное уведомление", CallbackData: ntNew}}}
+	newRow     = [][]domain.TGButton{{{Text: btnNewNotif, CallbackData: ntNew}}}
 	kindRowDef = [][]domain.TGButton{{
 		{Text: "Каждый день", CallbackData: ntKindDaily},
 	}, {
 		{Text: "Дни недели", CallbackData: ntKindWeekly},
 		{Text: "Дни месяца", CallbackData: ntKindMonthly},
 	}, {
-		{Text: "Отмена", CallbackData: ntCancel},
+		{Text: btnCancel, CallbackData: ntCancel},
 	}}
 )
 
@@ -613,7 +622,7 @@ func kindKeyboard() [][]domain.TGButton { return kindRowDef }
 func confirmKeyboard() [][]domain.TGButton {
 	return [][]domain.TGButton{{
 		{Text: "Сохранить", CallbackData: ntConfirm},
-		{Text: "Отмена", CallbackData: ntCancel},
+		{Text: btnCancel, CallbackData: ntCancel},
 	}}
 }
 
@@ -664,7 +673,7 @@ func daysKeyboard(d *draft) [][]domain.TGButton {
 
 	return append(rows, []domain.TGButton{
 		{Text: "Готово", CallbackData: ntDaysDone},
-		{Text: "Отмена", CallbackData: ntCancel},
+		{Text: btnCancel, CallbackData: ntCancel},
 	})
 }
 
@@ -745,7 +754,7 @@ func listKeyboard(list []domain.Notification) [][]domain.TGButton {
 		})
 	}
 
-	return append(rows, []domain.TGButton{{Text: "Поставить личное уведомление", CallbackData: ntNew}})
+	return append(rows, []domain.TGButton{{Text: btnNewNotif, CallbackData: ntNew}})
 }
 
 // shortText — текст уведомления одной строкой для списка.

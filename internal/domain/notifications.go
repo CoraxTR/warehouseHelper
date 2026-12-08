@@ -59,11 +59,15 @@ type NotifTargetState struct {
 	LastSentAt time.Time
 }
 
+// labelWarehouse — имя чата склада (константа: goconst в CI считает повторы
+// по пакету, а та же строка есть у жалоб).
+const labelWarehouse = "Склад"
+
 // Label — человеческое имя чата для страницы и бота.
 func (t NotifTarget) Label() string {
 	switch t {
 	case NotifTargetWarehouse:
-		return "Склад"
+		return labelWarehouse
 	case NotifTargetCommon:
 		return "Общий чат"
 	case NotifTargetDM:

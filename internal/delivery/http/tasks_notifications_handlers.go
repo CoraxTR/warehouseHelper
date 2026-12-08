@@ -18,6 +18,10 @@ import (
 // уведомлений (склад/общий чат) и форма создания/правки. Личные уведомления
 // сотрудник ведёт в боте, на странице их нет: у страницы нет владельца.
 
+// notifActionDelete — действие формы «удалить». Константа: та же строка живёт
+// в формах задач и жалоб, а goconst в CI считает повторы по всему пакету.
+const notifActionDelete = "delete"
+
 var tasksNotificationsTmpl = template.Must(template.ParseFiles(
 	"../internal/delivery/web/templates/tasks_notifications.html",
 	"../internal/delivery/web/templates/_nav.html",
@@ -125,7 +129,7 @@ func (h *Handler) tasksNotificationsPost(w http.ResponseWriter, r *http.Request)
 			msg = "Уведомление обновлено"
 		}
 		h.redirectTasksNotifications(w, r, msg)
-	case "delete":
+	case notifActionDelete:
 		id, err := strconv.ParseInt(r.FormValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			h.renderTasksNotifications(w, r, notifPageData{Form: h.emptyNotifForm(), Error: "Не удалось определить уведомление."})

@@ -141,13 +141,19 @@ func TestNormalizeClock(t *testing.T) {
 		"900":   "09:00",
 		"0930":  "09:30",
 		"18:5":  "18:05",
-		" 8:15": "08:15",
 	}
 	for in, want := range ok {
 		got, valid := NormalizeClock(in)
 		if !valid || got != want {
 			t.Fatalf("%q: получили %q (%v), ожидали %q", in, got, valid, want)
 		}
+	}
+
+	// Пробелы по краям обрезаются — проверяем отдельной строкой, а не ключом
+	// карты: gocritic считает ключ с ведущим пробелом подозрительным.
+	const padded = " 8:15"
+	if got, valid := NormalizeClock(padded); !valid || got != "08:15" {
+		t.Fatalf("%q: получили %q (%v), ожидали 08:15", padded, got, valid)
 	}
 
 	bad := []string{"", "  ", "24:00", "09:60", "abc", "9:000", "12345"}
