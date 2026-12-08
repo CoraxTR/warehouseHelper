@@ -63,6 +63,7 @@ func (r *fakeRepo) DeleteNotification(_ context.Context, id int64) error {
 func (r *fakeRepo) GetNotification(_ context.Context, id int64) (*domain.Notification, error) {
 	n, ok := r.rows[id]
 	if !ok {
+		//nolint:nilnil // контракт порта: «строки нет» — (nil, nil)
 		return nil, nil
 	}
 	copy := *n
@@ -71,8 +72,9 @@ func (r *fakeRepo) GetNotification(_ context.Context, id int64) (*domain.Notific
 }
 
 func (r *fakeRepo) ListNotifications(_ context.Context, scope domain.NotifScope, ownerChatID int64) ([]domain.Notification, error) {
-	out := make([]domain.Notification, 0)
-	for _, n := range r.sorted() {
+	all := r.sorted()
+	out := make([]domain.Notification, 0, len(all))
+	for _, n := range all {
 		if n.Scope != scope {
 			continue
 		}

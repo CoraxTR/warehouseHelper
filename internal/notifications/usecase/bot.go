@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -211,6 +212,7 @@ func (uc *UseCase) startFieldEdit(ctx context.Context, cb BotCallback) error {
 func (uc *UseCase) deleteOwn(ctx context.Context, cb BotCallback, id int64) error {
 	if err := uc.DeleteOwn(ctx, id, cb.ChatID); err != nil {
 		uc.alert(ctx, cb.ID, "Не удалось удалить: "+err.Error())
+		//nolint:nilerr // отказ показан всплывающим окном, поллер не должен ретраить нажатие
 		return nil
 	}
 	uc.dropDraft(cb.ChatID)
@@ -399,6 +401,7 @@ func (uc *UseCase) toggleDay(ctx context.Context, cb BotCallback) error {
 	day, err := strconv.Atoi(strings.TrimPrefix(cb.Data, ntDayPrefix))
 	if err != nil || day < 1 || day > maxDayNumber(d.kind) {
 		uc.ack(ctx, cb.ID)
+		//nolint:nilerr // мусор в callback_data — не ошибка процесса: кнопка просто игнорируется
 		return nil
 	}
 	uc.ack(ctx, cb.ID)
@@ -577,11 +580,7 @@ func toggleInt(list []int, v int) []int {
 
 // containsIntInt — есть ли значение в наборе.
 func containsIntInt(list []int, v int) bool {
-	for _, item := range list {
-		if item == v {
-			return true
-		}
-	}
+	return slices.Contains(list, v)
 
 	return false
 }
@@ -592,6 +591,9 @@ func containsIntInt(list []int, v int) bool {
 const (
 	btnNewNotif = "Поставить личное уведомление"
 	btnCancel   = "Отмена"
+
+	// daysPerRow — дней в строке сетки (неделя) и заодно ёмкость строки.
+	daysPerRow = 7
 )
 
 const (
@@ -657,12 +659,12 @@ func daysPrompt(d *draft) string {
 // daysKeyboard — сетка дней с галочками и «Готово».
 func daysKeyboard(d *draft) [][]domain.TGButton {
 	var rows [][]domain.TGButton
-	var row []domain.TGButton
+	row := make([]domain.TGButton, 0, daysPerRow)
 
 	maxDay := maxDayNumber(d.kind)
 	for day := 1; day <= maxDay; day++ {
 		row = append(row, domain.TGButton{Text: dayLabel(d.kind, day, containsIntInt(d.days, day)), CallbackData: ntDayPrefix + strconv.Itoa(day)})
-		if len(row) == 7 {
+		if len(row) == daysPerRow {
 			rows = append(rows, row)
 			row = nil
 		}

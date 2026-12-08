@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -219,6 +220,8 @@ func (h *Handler) notifFromForm(r *http.Request) domain.Notification {
 		n.Days = formDays(r.Form["day_week"])
 	case domain.NotifKindMonthly:
 		n.Days = formDays(r.Form["day_month"])
+	default:
+		// «Каждый день» дней не имеет: сетки на форме нет.
 	}
 
 	for _, key := range r.Form["chat"] {
@@ -292,12 +295,7 @@ func notifChatsText(n domain.Notification) string {
 
 // containsDay — есть ли день в списке.
 func containsDay(days []int, day int) bool {
-	for _, d := range days {
-		if d == day {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(days, day)
 }
 
 // notifFormError — текст ошибки формы по ошибке валидации юзкейса.

@@ -3,7 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -153,7 +153,7 @@ func EffectiveMonthDays(days []int, month time.Time) []int {
 		seen[d] = true
 		out = append(out, d)
 	}
-	sort.Ints(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -229,18 +229,13 @@ func joinDays(days []int) string {
 func sortedInts(list []int) []int {
 	out := make([]int, len(list))
 	copy(out, list)
-	sort.Ints(out)
+	slices.Sort(out)
 	return out
 }
 
 // containsInt — есть ли число в списке.
 func containsInt(list []int, v int) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, v)
 }
 
 // ParseClock разбирает «ЧЧ:ММ» в часы и минуты. Формат строгий: принимается
