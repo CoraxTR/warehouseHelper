@@ -8,6 +8,7 @@
 package receiving
 
 import (
+	"context"
 	"time"
 )
 
@@ -26,6 +27,13 @@ type ProductRef struct {
 	InternalCode string `json:"internal_code"`
 	Name         string `json:"name"`
 	Weighted     bool   `json:"weighted"`
+}
+
+// ProductShelfLife — срок годности товара и признак ряда оборота: нужны отчёту
+// приёмки (процент остатка срока и имитация избытка после приёмки).
+type ProductShelfLife struct {
+	ShelfLife   *int16 // дни; nil — не задан
+	TrackWeekly bool   // недельный ряд оборота (7 дн вместо 30)
 }
 
 // Cache — кеш приёмки поставщика: правила вычитки, маппинг внешних кодов,
@@ -124,21 +132,66 @@ type SaveRequest struct {
 	Scans      []ScanEntry `json:"scans"`
 }
 
+// IncomingLot — партия приёмки для имитации избытка: одна строка отчёта даёт
+// одну партию (единица приёмки = штука). Тип модуля приёмки, чтобы не тянуть
+// пакет скидок в её домен: адаптер к расчёту живёт в сборке (app/di.go).
+type IncomingLot struct {
+	ProductID   string
+	Name        string
+	BestBefore  time.Time
+	Qty         int64
+	ShelfLife   *int16
+	TrackWeekly bool
+}
+
+// ExcessLot — избыток, который БУДЕТ по паре, если принять приёмку: остаток к
+// сроку (с учётом прихода) больше, чем успеет продаться. Считает модуль скидок
+// той же формулой, что и скидку по избытку (Q > v × D).
+type ExcessLot struct {
+	ProductID  string    `json:"product_id"`
+	BestBefore time.Time `json:"best_before"`
+	CumQty     int64     `json:"cum_qty"`     // накопленный остаток до срока включительно (с приходом)
+	PlannedQty int64     `json:"planned_qty"` // сколько успеет продаться до срока (v × D)
+	Excess     int64     `json:"excess"`      // избыток: CumQty − v × D (> 0)
+}
+
+// SurplusForecaster — расчёт избытка после приёмки; реализуется адаптером над
+// модулем скидок (владелец формулы).
+type SurplusForecaster interface {
+	SurplusAfter(ctx context.Context, now time.Time, incoming []IncomingLot) ([]ExcessLot, error)
+}
+
 // SaveResult — результат приёмки: отчёт, куски и коробки (для будущей печати).
 type SaveResult struct {
 	Rows     []ReportRow `json:"rows"`     // отчёт: товар — срок — принято (кг/шт)
 	Units    []Unit      `json:"units"`    // индивидуальные куски
 	Boxes    []Box       `json:"boxes"`    // собранные коробки
 	Warnings []string    `json:"warnings"` // предупреждения синков среднего веса (не блокируют)
+	// Excess — избыток, который возникнет/возник при приёмке этих строк: снимок
+	// на момент завершения (до записи остатков). Финал печатает его как есть.
+	Excess []ExcessLot `json:"excess"`
 }
 
 // ReportRow — строка отчёта приёмки.
 type ReportRow struct {
+	ProductID   string  `json:"product_id"`
 	ProductName string  `json:"name"`
 	BestBefore  string  `json:"best_before"` // YYYY-MM-DD
 	Weighted    bool    `json:"weighted"`    // весовой: QtyKg в кг; иначе Qty штук
 	QtyKg       float64 `json:"qty_kg"`
 	Qty         int64   `json:"qty"`
+	// ShelfLife — общий срок годности товара (products.shelf_life, дн); nil —
+	// срок не задан, и процент остатка срока не считается.
+	ShelfLife *int16 `json:"shelf_life"`
+	// TrackWeekly — ряд оборота товара (7 дн вместо 30): нужен имитации избытка.
+	TrackWeekly bool `json:"track_weekly"`
+	// Percent — остаток срока годности, % от общего срока товара на день отчёта;
+	// -1 — не считается (срок товара не задан, даты нет). Считает модуль приёмки:
+	// правило порогов (75 % / 50 %) — тоже здесь, страница только печатает.
+	Percent int `json:"percent"`
+	// Level — подсветка строки по остатку срока: "warn" (< 75 %), "crit" (< 50 %),
+	// пусто — не подсвечиваем.
+	Level string `json:"level"`
 }
 
 // Unit — принятый индивидуальный кусок.

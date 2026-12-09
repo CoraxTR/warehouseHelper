@@ -30,6 +30,7 @@ import (
 	"warehouseHelper/internal/pdfexport"
 	"warehouseHelper/internal/qrcodes/photostore"
 	qucase "warehouseHelper/internal/qrcodes/usecase"
+	"warehouseHelper/internal/receiving"
 	rucase "warehouseHelper/internal/receiving/usecase"
 	"warehouseHelper/internal/refgo/export/excel"
 	"warehouseHelper/internal/refgo/registry"
@@ -516,6 +517,9 @@ func (d *DIContainer) DiscountsUC() *ducase.UseCase {
 		// StockUC() создан выше (скидки пишутся через него), рекурсии нет:
 		// stock не тянет DiscountsUC. Вызов до первого запроса — слушатель стоит.
 		d.StockUC().SetLotChangeListener(d.discountsUC)
+		// Приёмка спрашивает у скидок «будет ли избыток, если принять»: формула
+		// остаётся здесь, приёмка получает готовые числа (адаптер ниже).
+		d.ReceivingUC().SetSurplusForecaster(receivingSurplus{uc: d.discountsUC})
 	}
 
 	return d.discountsUC
@@ -840,4 +844,45 @@ func (d *DIContainer) Close() error {
 	}
 
 	return nil
+}
+
+// receivingSurplus — адаптер приёмки к расчёту избытка модуля скидок: формула
+// (Q > v × D) живёт в скидках, приёмка получает числа в своих типах и о
+// внутренностях расчёта не знает. Ставится в сборке ниже (DiscountsUC).
+type receivingSurplus struct {
+	uc *ducase.UseCase
+}
+
+// SurplusAfter — избыток после приёмки: приход уходит в расчёт как партии
+// (единица приёмки = штука), текущий остаток расчёт берёт своим снапшотом стока.
+func (a receivingSurplus) SurplusAfter(ctx context.Context, now time.Time, incoming []receiving.IncomingLot) ([]receiving.ExcessLot, error) {
+	lots := make([]discounts.IncomingLot, 0, len(incoming))
+	for _, lot := range incoming {
+		lots = append(lots, discounts.IncomingLot{
+			ProductID:   lot.ProductID,
+			Name:        lot.Name,
+			BestBefore:  lot.BestBefore,
+			Qty:         lot.Qty,
+			ShelfLife:   lot.ShelfLife,
+			TrackWeekly: lot.TrackWeekly,
+		})
+	}
+
+	forecast, err := a.uc.SurplusAfter(ctx, now, lots)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]receiving.ExcessLot, 0, len(forecast))
+	for _, lot := range forecast {
+		out = append(out, receiving.ExcessLot{
+			ProductID:  lot.ProductID,
+			BestBefore: lot.BestBefore,
+			CumQty:     lot.CumQty,
+			PlannedQty: lot.PlannedQty,
+			Excess:     lot.Excess,
+		})
+	}
+
+	return out, nil
 }
