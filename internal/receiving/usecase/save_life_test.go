@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -85,5 +86,41 @@ func TestBuildReport_SplitsProductsWithSameName(t *testing.T) {
 	// Процент по умолчанию не посчитан: его ставит buildReportWithLife.
 	if rows[0].Percent != -1 {
 		t.Fatalf("Percent = %d, ждали -1 (срок товара ещё не прочитан)", rows[0].Percent)
+	}
+}
+
+// stubForecaster — шов имитации избытка: запоминает приход, отдаёт заданные
+// строки избытка.
+type stubForecaster struct {
+	incoming []receiving.IncomingLot
+	lots     []receiving.ExcessLot
+	err      error
+}
+
+func (s *stubForecaster) SurplusAfter(_ context.Context, _ time.Time, incoming []receiving.IncomingLot) ([]receiving.ExcessLot, error) {
+	s.incoming = incoming
+
+	return s.lots, s.err
+}
+
+// Отчёт черновика несёт имитацию избытка: считает её шов, а не страница —
+// именно эти строки печатаются под наименованием на «Приёмка сохранена».
+// Заодно фиксируем, что в приход уходит строка отчёта (одна единица = штука).
+func TestPreview_CarriesExcess(t *testing.T) {
+	uc, _ := newTestReceive()
+	forecast := &stubForecaster{lots: []receiving.ExcessLot{
+		{ProductID: "p1", BestBefore: d(time.December, 20), CumQty: 12, PlannedQty: 4, Excess: 8},
+	}}
+	uc.SetSurplusForecaster(forecast)
+
+	res, err := uc.Preview(context.Background(), "sup-1", []receiving.ScanEntry{{Raw: itemBarcode}})
+	if err != nil {
+		t.Fatalf("Preview: %v", err)
+	}
+	if len(res.Excess) != 1 || res.Excess[0].Excess != 8 {
+		t.Fatalf("избыток в отчёте: %+v", res.Excess)
+	}
+	if len(forecast.incoming) != 1 || forecast.incoming[0].ProductID != "p1" || forecast.incoming[0].Qty != 1 {
+		t.Fatalf("приход имитации: %+v", forecast.incoming)
 	}
 }
