@@ -10,7 +10,7 @@ import (
 // Процент остатка срока: остаток дней к общему сроку годности товара
 // (products.shelf_life). Сегодня — 09.12.2026, срок товара 30 дней.
 func TestPercentLeft(t *testing.T) {
-	today := time.Date(2026, 12, 9, 15, 40, 0, 0, time.UTC)
+	today := time.Date(2026, time.December, 9, 15, 40, 0, 0, time.UTC)
 
 	cases := []struct {
 		name       string
@@ -65,7 +65,7 @@ func TestPercentLevel(t *testing.T) {
 // Строка отчёта — пара «товар + срок»: у двух товаров с одинаковым именем
 // строки разные, иначе избыток посчитался бы не тому товару.
 func TestBuildReport_SplitsProductsWithSameName(t *testing.T) {
-	bb := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	bb := time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC)
 	units := []receiving.Unit{
 		{ProductID: "p1", ProductName: "Сыр", BestBefore: bb, Weighted: true, WeightG: 500},
 		{ProductID: "p2", ProductName: "Сыр", BestBefore: bb, Weighted: true, WeightG: 700},

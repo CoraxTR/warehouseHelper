@@ -148,11 +148,11 @@ type IncomingLot struct {
 // сроку (с учётом прихода) больше, чем успеет продаться. Считает модуль скидок
 // той же формулой, что и скидку по избытку (Q > v × D).
 type ExcessLot struct {
-	ProductID  string
-	BestBefore time.Time
-	CumQty     int64 // накопленный остаток до срока включительно (с приходом)
-	PlannedQty int64 // сколько успеет продаться до срока (v × D)
-	Excess     int64 // избыток: CumQty − v × D (> 0)
+	ProductID  string    `json:"product_id"`
+	BestBefore time.Time `json:"best_before"`
+	CumQty     int64     `json:"cum_qty"`     // накопленный остаток до срока включительно (с приходом)
+	PlannedQty int64     `json:"planned_qty"` // сколько успеет продаться до срока (v × D)
+	Excess     int64     `json:"excess"`      // избыток: CumQty − v × D (> 0)
 }
 
 // SurplusForecaster — расчёт избытка после приёмки; реализуется адаптером над
