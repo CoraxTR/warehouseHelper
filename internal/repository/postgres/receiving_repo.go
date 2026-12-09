@@ -210,6 +210,47 @@ func (pg *PGClient) LoadCatalogProductsByCodes(ctx context.Context, codes []stri
 	return out, nil
 }
 
+// LoadProductShelfLife — общий срок годности товаров (products.shelf_life) и
+// признак недельного ряда оборота по id товаров отчёта: по ним финал приёмки
+// считает процент остатка срока и имитацию избытка. Товары без заданного срока
+// (shelf_life IS NULL) в карту не попадают — процента у них нет.
+func (pg *PGClient) LoadProductShelfLife(ctx context.Context, productIDs []string) (map[string]receiving.ProductShelfLife, error) {
+	out := make(map[string]receiving.ProductShelfLife, len(productIDs))
+	if len(productIDs) == 0 {
+		return out, nil
+	}
+
+	rows, err := pg.Pool.Query(ctx, `
+        SELECT id, shelf_life, track_weekly
+        FROM products
+        WHERE id = ANY($1) AND shelf_life IS NOT NULL
+    `, productIDs)
+	if err != nil {
+		return nil, fmt.Errorf("load product shelf life: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var (
+			id     string
+			life   receiving.ProductShelfLife
+			days   int16
+			weekly bool
+		)
+		if err := rows.Scan(&id, &days, &weekly); err != nil {
+			return nil, err
+		}
+		life.ShelfLife = &days
+		life.TrackWeekly = weekly
+		out[id] = life
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
 // LoadCatalogAllRefs возвращает все товары каталога с внутренними кодами
 // (для кеша страницы приёмки).
 func (pg *PGClient) LoadCatalogAllRefs(ctx context.Context) ([]receiving.ProductRef, error) {

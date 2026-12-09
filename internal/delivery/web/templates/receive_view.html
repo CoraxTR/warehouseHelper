@@ -15,10 +15,22 @@
     .final-table th, .final-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #26262E; }
     .final-table th { color: #8A8880; font-weight: 600; font-size: 13px; }
     .final-actions { margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+    /* Остаток срока и избыток — мелким шрифтом под наименованием. Фон строки:
+       остаток меньше 75 % — янтарь, меньше 50 % — «око» (токены палитры
+       с прозрачностью, своих цветов не заводим). */
+    .final-table td { vertical-align: top; }
+    .final-sub { font-size: 12px; color: #A7A49A; margin-top: 2px; }
+    .final-excess { font-size: 12px; color: #C8A65C; margin-top: 2px; }
+    .final-table tr.warn td { background: rgba(200, 166, 92, 0.14); }
+    .final-table tr.crit td { background: rgba(192, 40, 50, 0.18); }
 /* ===== DAY-THEME-START ===== */
 html.day .final-meta { color: #6E7781; }
 html.day .final-table th, html.day .final-table td { border-bottom: 1px solid #D0D7DE; }
 html.day .final-table th { color: #57606A; }
+html.day .final-sub { color: #57606A; }
+html.day .final-excess { color: #8A6A17; }
+html.day .final-table tr.warn td { background: #FFF6DC; }
+html.day .final-table tr.crit td { background: #FDECEC; }
 /* ===== DAY-THEME-END ===== */
 </style>
 </head>
@@ -55,7 +67,12 @@ html.day .final-table th { color: #57606A; }
         <table class="final-table">
             <tr><th>Товар</th><th>Срок</th><th>Принято</th></tr>
             {{range .Rows}}
-            <tr><td>{{.Name}}</td><td>{{.BestBefore}}</td><td>{{.Amount}}</td></tr>
+            <tr{{if .Level}} class="{{.Level}}"{{end}}>
+                <td>{{.Name}}
+                    {{if .Sub}}<div class="final-sub">{{.Sub}}</div>{{end}}
+                    {{range .Excess}}<div class="final-excess">{{.}}</div>{{end}}
+                </td>
+                <td>{{.BestBefore}}</td><td>{{.Amount}}</td></tr>
             {{end}}
         </table>
         {{end}}

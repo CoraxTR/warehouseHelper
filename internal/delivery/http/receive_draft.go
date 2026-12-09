@@ -210,11 +210,24 @@ type receiveViewData struct {
 	EndsAt       string
 }
 
-// receiveViewRow — строка отчёта с готовой суммой («1.24 кг» / «3 шт»).
+// excessDateForm — дата избытка для человека: дд-мм-гггг (решение владельца
+// 09.12.2026). В колонке «Срок» дата остаётся ISO — она машинная, а срок
+// избытка читают глазами.
+const excessDateForm = "02-01-2006"
+
+// receiveViewRow — строка отчёта с готовой суммой(«1.24 кг» / «3 шт»), процентом
+// остатка срока и избытком после приёмки (считается на «Завершить»).
 type receiveViewRow struct {
 	Name       string
 	BestBefore string
 	Amount     string
+	// Sub — подпись под наименованием мелким шрифтом: «осталось 62 % срока».
+	Sub string
+	// Level — подсветка всей строки по остатку срока: «warn» | «crit» | "".
+	Level string
+	// Excess — строки избытка после приёмки: «избыток до 2026-11-21 — 12 шт».
+	// Пусто — избытка нет (тогда ничего не печатаем).
+	Excess []string
 }
 
 // ReceiveDraftView — GET /ms/receive/view?id=...: финал приёмки. Доступен и
@@ -246,13 +259,31 @@ func (h *Handler) ReceiveDraftView(w http.ResponseWriter, r *http.Request) {
 		EndsAt:       draft.EndsAt(),
 	}
 	if draft.Result != nil {
+		// Избыток посчитан на «Завершить» (до записи остатков) и лежит в
+		// результате приёмки: страница его только печатает.
+		excess := make(map[string][]receiving.ExcessLot, len(draft.Result.Excess))
+		for _, lot := range draft.Result.Excess {
+			excess[lot.ProductID] = append(excess[lot.ProductID], lot)
+		}
 		data.Rows = make([]receiveViewRow, 0, len(draft.Result.Rows))
 		for _, row := range draft.Result.Rows {
-			data.Rows = append(data.Rows, receiveViewRow{
+			view := receiveViewRow{
 				Name:       row.ProductName,
 				BestBefore: row.BestBefore,
 				Amount:     reportAmount(row),
-			})
+				Level:      row.Level,
+			}
+			if row.Percent >= 0 {
+				// Мелким шрифтом под наименованием: сколько срока осталось от
+				// общего срока годности товара (products.shelf_life).
+				view.Sub = "осталось " + strconv.Itoa(row.Percent) + " % срока"
+			}
+			for _, lot := range excess[row.ProductID] {
+				view.Excess = append(view.Excess, "избыток до "+
+					lot.BestBefore.Format(excessDateForm)+" — "+
+					strconv.FormatInt(lot.Excess, 10)+" шт")
+			}
+			data.Rows = append(data.Rows, view)
 		}
 		data.Warnings = draft.Result.Warnings
 		for _, box := range draft.Result.Boxes {

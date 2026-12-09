@@ -46,6 +46,9 @@ type ReceiveRepository interface {
 	// LoadCatalogAllRefs — все товары каталога по внутренним кодам
 	// (для кеша страницы приёмки: внутренние коды 29/33 распознаются сразу).
 	LoadCatalogAllRefs(ctx context.Context) ([]receiving.ProductRef, error)
+	// LoadProductShelfLife — срок годности товара и ряд оборота по id товаров
+	// отчёта: процент остатка срока и имитация избытка на финале приёмки.
+	LoadProductShelfLife(ctx context.Context, productIDs []string) (map[string]receiving.ProductShelfLife, error)
 }
 
 // StockAccepter — адаптер модуля сроков: принятые партии добавляются к
@@ -67,6 +70,9 @@ type ReceivingUseCase struct {
 	repo    ReceiveRepository
 	stock   StockAccepter
 	weights WeightRecorder
+	// surplus — имитация избытка после приёмки (модуль скидок через адаптер
+	// сборки); nil — избыток не считаем (тесты и урезанные сборки).
+	surplus receiving.SurplusForecaster
 	// drafts — приёмки в памяти процесса (черновики и завершённые до 21:00).
 	drafts *draftStore
 }
@@ -75,6 +81,13 @@ type ReceivingUseCase struct {
 // и модулем среднего веса.
 func NewReceivingUseCase(repo ReceiveRepository, stock StockAccepter, weights WeightRecorder) *ReceivingUseCase {
 	return &ReceivingUseCase{repo: repo, stock: stock, weights: weights, drafts: newDraftStore(nil)}
+}
+
+// SetSurplusForecaster подключает расчёт избытка после приёмки: адаптер над
+// модулем скидок ставится в сборке (app/di.go). Без него финал печатает отчёт
+// без избытка — сам по себе избыток приёмка не считает.
+func (uc *ReceivingUseCase) SetSurplusForecaster(f receiving.SurplusForecaster) {
+	uc.surplus = f
 }
 
 // GetCache собирает кеш приёмки поставщика: правила вычитки (куски и

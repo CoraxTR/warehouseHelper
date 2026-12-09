@@ -50,6 +50,12 @@ func (s *stubReceiveRepo) LoadCatalogAllRefs(_ context.Context) ([]receiving.Pro
 	return out, nil
 }
 
+// LoadProductShelfLife — сроки товаров отчёта: в заглушке пустая карта, процента
+// остатка срока в тестах сканов нет (его проверяют отдельно на percentLeft).
+func (s *stubReceiveRepo) LoadProductShelfLife(context.Context, []string) (map[string]receiving.ProductShelfLife, error) {
+	return map[string]receiving.ProductShelfLife{}, nil
+}
+
 type stubWeightRecorder struct {
 	recorded []avgweight.WeightRow
 	warnings []string
