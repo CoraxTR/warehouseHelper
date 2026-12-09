@@ -55,7 +55,17 @@ func (uc *ReceivingUseCase) Preview(ctx context.Context, supplierID string, scan
 		return nil, err
 	}
 
-	return &receiving.SaveResult{Rows: uc.buildReportWithLife(ctx, units), Units: units, Boxes: boxes}, nil
+	// Отчёт тянет за собой процент остатка срока и имитацию избытка: остатков
+	// этот шаг не пишет, поэтому приход в снапшоте стока ещё не учтён — считать
+	// можно как есть.
+	rows := uc.buildReportWithLife(ctx, units)
+
+	return &receiving.SaveResult{
+		Rows:   rows,
+		Units:  units,
+		Boxes:  boxes,
+		Excess: uc.forecastExcess(ctx, rows),
+	}, nil
 }
 
 // resolveScans резолвит сканы приёмки в куски и коробки без записи: общий

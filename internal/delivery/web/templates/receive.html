@@ -33,6 +33,13 @@
         .date-echo { color: #66645C; }
         .date-echo.temp { color: #C8A65C; }
         .date-echo.temp.bad { color: #E0877E; }
+    /* Остаток срока и избыток в отчёте приёмки: подписи мелким шрифтом под
+       наименованием, фон строки — янтарь (<75 %) или «око» (<50 %). Цвета здесь,
+       а не в JS: иначе дневная тема их не перекрасит. */
+    .rep-sub { font-size: 12px; color: #A7A49A; margin-top: 2px; }
+    .rep-excess { font-size: 12px; color: #C8A65C; margin-top: 2px; }
+    tr.rep-warn td { background: rgba(200, 166, 92, 0.14); }
+    tr.rep-crit td { background: rgba(192, 40, 50, 0.18); }
 /* ===== DAY-THEME-START ===== */
 /* ДНЕВНАЯ ТЕМА «Любитель щурится» — локальные стили receive.html
 
@@ -49,6 +56,10 @@ html.day .box-card .box-bad { color: #B42318; }
 html.day .date-echo { color: #6E7781; }
 html.day .date-echo.temp { color: #9A6700; }
 html.day .date-echo.temp.bad { color: #B42318; }
+html.day .rep-sub { color: #57606A; }
+html.day .rep-excess { color: #8A6A17; }
+html.day tr.rep-warn td { background: #FFF6DC; }
+html.day tr.rep-crit td { background: #FDECEC; }
 /* ===== DAY-THEME-END ===== */
 </style>
 </head>
@@ -2205,6 +2216,13 @@ html.day .date-echo.temp.bad { color: #B42318; }
                 'или нажмите «Сохранить без гостей».';
         }
 
+        // fmtDay — дата срока из JSON (RFC3339) в дд-мм-гггг: та же подпись, что
+        // на финале приёмки; колонка «Срок» остаётся ISO.
+        function fmtDay(v) {
+            var parts = String(v || '').slice(0, 10).split('-');
+            return parts.length === 3 ? parts[2] + '-' + parts[1] + '-' + parts[0] : String(v || '');
+        }
+
         function showReport(resp) {
             lastUnits = resp.units || [];
             lastBoxes = resp.boxes || [];
@@ -2214,14 +2232,38 @@ html.day .date-echo.temp.bad { color: #B42318; }
             if (!resp.rows || !resp.rows.length) {
                 html += '<div class="error">Ничего не принято</div>';
             } else {
+                // Избыток по товару: строки отчёта группируются по id товара,
+                // как и расчёт (одноимённые товары — разные строки).
+                var excess = {};
+                var i, r, k;
+                if (resp.excess) {
+                    for (i = 0; i < resp.excess.length; i++) {
+                        if (!excess[resp.excess[i].product_id]) { excess[resp.excess[i].product_id] = []; }
+                        excess[resp.excess[i].product_id].push(resp.excess[i]);
+                    }
+                }
                 html += '<table><tr><th>Товар</th><th>Срок</th><th>Принято</th></tr>';
-                var i, r;
                 for (i = 0; i < resp.rows.length; i++) {
                     r = resp.rows[i];
                     var amount = r.weighted
                         ? r.qty_kg.toFixed(3).replace(/\.?0+$/, '') + ' кг'
                         : r.qty + ' шт';
-                    html += '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.best_before) + '</td><td>' + amount + '</td></tr>';
+                    // Подсветка всей строки по остатку срока: правило порогов
+                    // считает сервер (r.level), страница только рисует.
+                    var trClass = (r.level === 'warn' || r.level === 'crit')
+                        ? ' class="rep-' + r.level + '"'
+                        : '';
+                    var nameCell = esc(r.name);
+                    if (typeof r.percent === 'number' && r.percent >= 0) {
+                        nameCell += '<div class="rep-sub">осталось ' + r.percent + ' % срока</div>';
+                    }
+                    var lots = excess[r.product_id] || [];
+                    for (k = 0; k < lots.length; k++) {
+                        nameCell += '<div class="rep-excess">избыток до ' + fmtDay(lots[k].best_before) +
+                            ' — ' + lots[k].excess + ' шт</div>';
+                    }
+                    html += '<tr' + trClass + '><td>' + nameCell + '</td><td>' +
+                        esc(r.best_before) + '</td><td>' + amount + '</td></tr>';
                 }
                 html += '</table>';
             }
