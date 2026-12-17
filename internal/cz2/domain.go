@@ -13,6 +13,8 @@ var (
 	ErrEmptyOrderName = errors.New("номер заказа не указан")
 	// ErrOrderNotFound — в базе нет отсканированных кодов для этого номера.
 	ErrOrderNotFound = errors.New("заказ не найден в базе: коды по нему ещё не заводили")
+	// ErrOrderNameNotFound — в МойСкладе нет заказа с таким номером (name).
+	ErrOrderNameNotFound = errors.New("в МойСкладе нет заказа с таким номером")
 	// ErrBadCode — строка не похожа на код маркировки (нет AI 01/21).
 	ErrBadCode = errors.New("не код маркировки")
 	// ErrNoCodes — ни одного кода не передано на сохранение.
@@ -33,6 +35,15 @@ type Order struct {
 	ID        string // uuid заказа
 	Name      string // номер заказа (name в МС)
 	Positions []MarkedPosition
+}
+
+// OrderCandidate — заказ МС, найденный по номеру (name): номер повторяется
+// год от года, поэтому оператор выбирает нужный из списка.
+type OrderCandidate struct {
+	ID     string
+	Name   string
+	Moment string  // момент МС «2006-01-02 15:04:05.000»
+	Sum    float64 // сумма в копейках
 }
 
 // Code — отсканированный код маркировки позиции заказа.

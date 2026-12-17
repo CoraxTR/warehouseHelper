@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"warehouseHelper/internal/cz2"
 	"warehouseHelper/internal/cz2/marking"
@@ -23,12 +24,28 @@ var (
 	cz2OrderTmpl = template.Must(template.ParseFiles("../internal/delivery/web/templates/cz2_order.html", "../internal/delivery/web/templates/_nav.html"))
 	cz2ViewTmpl  = template.Must(template.ParseFiles("../internal/delivery/web/templates/cz2_view.html", "../internal/delivery/web/templates/_nav.html"))
 	cz2CodesTmpl = template.Must(template.ParseFiles("../internal/delivery/web/templates/cz2_codes.html", "../internal/delivery/web/templates/_nav.html"))
+	cz2PickTmpl  = template.Must(template.ParseFiles("../internal/delivery/web/templates/cz2_pick.html", "../internal/delivery/web/templates/_nav.html"))
 )
 
 // Cz2AddPageData — страница «Завести»: поле ссылки на заказ.
 type Cz2AddPageData struct {
 	Order string // что ввёл оператор (чтобы не набирать заново при ошибке)
 	Error string
+}
+
+// Cz2PickRow — строка списка выбора заказа по номеру (name).
+type Cz2PickRow struct {
+	ID   string
+	Name string
+	Date string // ДД.ММ.ГГГГ
+	Sum  string // рубли
+}
+
+// Cz2PickPageData — список заказов с одинаковым номером (name): оператор
+// выбирает нужный (номер повторяется год от года).
+type Cz2PickPageData struct {
+	Name string
+	Rows []Cz2PickRow
 }
 
 // Cz2Row — строка таблицы заказа: одна штука товара = своё поле штрих-кода.
@@ -83,8 +100,10 @@ func (h *Handler) CZ2Page(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// CZ2Add — «Завести»: без параметра — форма ввода ссылки на заказ, с
-// параметром order — страница заказа с таблицей «Товар | Штрих-код».
+// CZ2Add — «Завести»: без параметра — форма ввода ссылки/номера заказа;
+// с ссылкой/uuid — страница заказа с таблицей «Товар | Штрих-код»; с
+// номером (name) — список заказов с этим номером (как в подборе): номер
+// повторяется год от года, оператор сам выбирает нужный.
 func (h *Handler) CZ2Add(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -98,7 +117,52 @@ func (h *Handler) CZ2Add(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	h.renderCZ2OrderPage(w, r, raw, nil, "")
+	link := raw
+	if fixed, changed := marking.FixLayout(link); changed {
+		link = fixed
+	}
+	if _, ok := marking.ParseOrderID(link); ok {
+		h.renderCZ2OrderPage(w, r, link, nil, "")
+
+		return
+	}
+
+	cands, err := h.cz2UC.FindOrdersByName(r.Context(), link)
+	if err != nil {
+		h.renderCZ2Add(w, Cz2AddPageData{Order: raw, Error: cz2ErrorText(err)})
+
+		return
+	}
+	if len(cands) == 0 {
+		notFound := fmt.Errorf("%w: %q", cz2.ErrOrderNameNotFound, link)
+		h.renderCZ2Add(w, Cz2AddPageData{Order: raw, Error: cz2ErrorText(notFound)})
+
+		return
+	}
+
+	rows := make([]Cz2PickRow, 0, len(cands))
+	for _, c := range cands {
+		rows = append(rows, Cz2PickRow{ID: c.ID, Name: c.Name, Date: cz2ShortDate(c.Moment), Sum: cz2Rub(c.Sum)})
+	}
+	if err := cz2PickTmpl.Execute(w, Cz2PickPageData{Name: link, Rows: rows}); err != nil {
+		slog.Info(fmt.Sprintf("cz2: render pick: %v", err))
+	}
+}
+
+// cz2ShortDate — момент МС «2006-01-02 15:04:05.000» → «02.01.2006».
+func cz2ShortDate(moment string) string {
+	datePart, _, _ := strings.Cut(moment, " ")
+	t, err := time.Parse(time.DateOnly, datePart)
+	if err != nil {
+		return "—"
+	}
+
+	return t.Format("02.01.2006")
+}
+
+// cz2Rub — сумма МС в копейках → рубли с копейками.
+func cz2Rub(copecks float64) string {
+	return strconv.FormatFloat(copecks/100, 'f', 2, 64)
 }
 
 // CZ2Save — POST отсканированных кодов заказа: сохраняем в базу и
@@ -255,6 +319,8 @@ func cz2ErrorText(err error) string {
 		return "Номер заказа не указан."
 	case errors.Is(err, cz2.ErrOrderNotFound):
 		return "По этому номеру в базе ничего нет: заказ ещё не заводили."
+	case errors.Is(err, cz2.ErrOrderNameNotFound):
+		return "В МойСкладе нет заказа с таким номером — проверь номер или отсканируй ссылку."
 	}
 
 	return "Ошибка: " + err.Error()
