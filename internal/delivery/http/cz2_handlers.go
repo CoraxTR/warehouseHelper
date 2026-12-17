@@ -312,7 +312,8 @@ func cz2ErrorText(err error) string {
 	case errors.Is(err, cz2.ErrBadOrderLink):
 		return "Не понял ссылку: нужна ссылка вида https://mskld.ru/ent/customerorder/<uuid> или сам uuid заказа."
 	case errors.Is(err, cz2.ErrBadCode):
-		return "Строка не похожа на код маркировки (нужны AI 01 и 21): " + err.Error()
+		return "Строка не принята как код маркировки: " + err.Error() +
+			". Проверь, что сканер в английской раскладке, и отсканируй заново."
 	case errors.Is(err, cz2.ErrNoCodes):
 		return "Ни один код не отсканирован — сохранять нечего."
 	case errors.Is(err, cz2.ErrEmptyOrderName):

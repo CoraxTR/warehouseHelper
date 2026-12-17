@@ -31,13 +31,19 @@ const (
 	GS = byte(0x1d)
 	// FNC1 — кодовое слово DataMatrix для GS1-заголовка символа (232).
 	FNC1 = byte(232)
-	// serialLen — длина серийного номера ЧЗ в AI 21.
+	// serialLen — длина серийного номера ЧЗ в AI 21 (стандарт ЧЗ).
 	serialLen = 13
 	// quietPx — тихая зона в модулях при отрисовке.
 	quietPx = 4
 	// scalePx — пикселей на модуль при отрисовке.
 	scalePx = 8
 )
+
+// serialLens — длины серийника (AI 21), которые встречаются в живых КМ:
+// 13 — стандарт ЧЗ, 6 — икра (01…21 5KiSsk 91EE12 92…, проверено на кассе
+// 17.12.2026). При разборе берём ту, при которой хвост 91/92/93 разбирается
+// целиком.
+var serialLens = []int{serialLen, 6}
 
 // Field — одно поле кода маркировки: AI и значение.
 type Field struct {
@@ -53,6 +59,9 @@ type ParseResult struct {
 	GSCount int     // сколько GS в строке
 	Len     int     // длина строки после снятия префикса/переводов строк
 	WithGS  string  // строка с достроенными GS (когда сканер их не передал)
+	// BadChars — символы вне набора GS1 (CSET 82): касса МойСклад на них
+	// отвечает «Недопустимые символы».
+	BadChars string
 }
 
 // StripAIM снимает AIM-префикс символогии (]d2, ]Q3, ]C1 …) и хвостовые
@@ -83,12 +92,7 @@ func Canonical(s string) string {
 func Analyze(raw string) ParseResult {
 	s, aim := StripAIM(raw)
 	s = strings.TrimLeft(s, string(GS))
-	res := ParseResult{AIM: aim, Len: len(s)}
-	for i := 0; i < len(s); i++ {
-		if s[i] == GS {
-			res.GSCount++
-		}
-	}
+	res := ParseResult{AIM: aim, Len: len(s), GSCount: strings.Count(s, string(GS))}
 
 	// Встречается в живых КМ: GS стоит внутри AI 21 — между «2» и «1»
 	// («…GTIN» GS «1…серийник»). Убираем его для разбора: на данные AI это
@@ -98,32 +102,14 @@ func Analyze(raw string) ParseResult {
 		s = s[:17] + s[18:]
 	}
 
-	for p := range strings.SplitSeq(s, string(GS)) {
-		if p == "" {
-			continue
-		}
-		if strings.HasPrefix(p, "01") && len(p) >= 16 && allDigits(p[2:16]) {
-			res.Fields = append(res.Fields, Field{AI: "01", Value: p[2:16]})
-			if rest := p[16:]; rest != "" {
-				res.Fields = append(res.Fields, splitTail(rest)...)
-			}
+	res.Fields = splitFields(s)
 
-			continue
-		}
-		res.Fields = append(res.Fields, splitTail(p)...)
+	if bad := badChars(s); bad != "" {
+		res.BadChars = bad
+
+		return res
 	}
-
-	has := func(ai string) bool {
-		for _, f := range res.Fields {
-			if f.AI == ai {
-				return true
-			}
-		}
-
-		return false
-	}
-
-	if !has("01") || !has("21") {
+	if !hasAI(res.Fields, "01") || !hasAI(res.Fields, "21") || hasAI(res.Fields, "?") {
 		return res
 	}
 	res.OK = true
@@ -132,6 +118,38 @@ func Analyze(raw string) ParseResult {
 	}
 
 	return res
+}
+
+// splitFields — поля КМ по AI: поле с 01 (16 знаков) + разбор остатка.
+func splitFields(s string) []Field {
+	var fields []Field
+	for p := range strings.SplitSeq(s, string(GS)) {
+		if p == "" {
+			continue
+		}
+		if strings.HasPrefix(p, "01") && len(p) >= 16 && allDigits(p[2:16]) {
+			fields = append(fields, Field{AI: "01", Value: p[2:16]})
+			if rest := p[16:]; rest != "" {
+				fields = append(fields, splitTail(rest)...)
+			}
+
+			continue
+		}
+		fields = append(fields, splitTail(p)...)
+	}
+
+	return fields
+}
+
+// hasAI — есть ли среди полей поле с этим AI.
+func hasAI(fields []Field, ai string) bool {
+	for _, f := range fields {
+		if f.AI == ai {
+			return true
+		}
+	}
+
+	return false
 }
 
 // BuildGS1 собирает строку с GS-разделителями по границам полей. GS ставится
@@ -156,30 +174,21 @@ func BuildGS1(fields []Field) string {
 	return b.String()
 }
 
-// splitTail разбирает остаток поля, начиная с AI 21/91/92/93: 21 — переменной
-// длины (ровно 13 знаков у ЧЗ), 91 и 93 — 4 знака, 92 — до конца поля.
-func splitTail(p string) []Field {
+// parseCrypto разбирает криптохвост (91/92/93): 91 и 93 — 4 знака, 92 — до
+// конца; нераспознанный кусок — поле с AI «?».
+func parseCrypto(p string) []Field {
 	var out []Field
 	for p != "" {
 		switch {
-		case strings.HasPrefix(p, "21"):
-			val := p[2:]
-			if len(val) > serialLen {
-				out = append(out, Field{AI: "21", Value: val[:serialLen]})
-				p = val[serialLen:]
-			} else {
-				out = append(out, Field{AI: "21", Value: val})
-				p = ""
-			}
 		case strings.HasPrefix(p, "91") && len(p) >= 6:
 			out = append(out, Field{AI: "91", Value: p[2:6]})
+			p = p[6:]
+		case strings.HasPrefix(p, "93") && len(p) >= 6:
+			out = append(out, Field{AI: "93", Value: p[2:6]})
 			p = p[6:]
 		case strings.HasPrefix(p, "92") && len(p) > 2:
 			out = append(out, Field{AI: "92", Value: p[2:]})
 			p = ""
-		case strings.HasPrefix(p, "93") && len(p) >= 6:
-			out = append(out, Field{AI: "93", Value: p[2:6]})
-			p = p[6:]
 		default:
 			out = append(out, Field{AI: "?", Value: p})
 			p = ""
@@ -187,6 +196,37 @@ func splitTail(p string) []Field {
 	}
 
 	return out
+}
+
+// splitTail разбирает остаток поля после 01: AI 21 (серийник переменной
+// длины, см. serialLens), дальше хвост 91/92/93.
+func splitTail(p string) []Field {
+	if !strings.HasPrefix(p, "21") {
+		return parseCrypto(p)
+	}
+	val := p[2:]
+	for _, l := range serialLens {
+		if len(val) <= l {
+			continue
+		}
+		tail := parseCrypto(val[l:])
+		clean := true
+		for _, f := range tail {
+			if f.AI == "?" {
+				clean = false
+
+				break
+			}
+		}
+		if clean {
+			return append([]Field{{AI: "21", Value: val[:l]}}, tail...)
+		}
+	}
+	if len(val) > serialLen {
+		return append([]Field{{AI: "21", Value: val[:serialLen]}}, parseCrypto(val[serialLen:])...)
+	}
+
+	return []Field{{AI: "21", Value: val}}
 }
 
 func allDigits(s string) bool {
@@ -197,6 +237,37 @@ func allDigits(s string) bool {
 	}
 
 	return s != ""
+}
+
+// badChars — знаки строки вне набора GS1 (CSET 82), по одному разу.
+func badChars(s string) string {
+	var bad []byte
+	seen := map[byte]bool{}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == GS || seen[c] || gs1Allowed(c) {
+			continue
+		}
+		seen[c] = true
+		bad = append(bad, c)
+	}
+
+	return string(bad)
+}
+
+// gs1Allowed — знак входит в набор GS1 (CSET 82): цифры, латиница и знаки
+// !" % & ' ( ) * + , - . / : ; < = > ? _ ; вне набора — # $ @ [ \ ] ^ ` { | } ~
+// и пробел.
+func gs1Allowed(c byte) bool {
+	if c <= 0x20 || c > 0x7e {
+		return false
+	}
+	switch c {
+	case '#', '$', '@', '[', '\\', ']', '^', '`', '{', '|', '}', '~':
+		return false
+	}
+
+	return true
 }
 
 // GSSymbolString возвращает строку с GS-разделителями, из которой строится
@@ -281,7 +352,10 @@ var ruToEN = func() map[rune]rune {
 	put := func(ru, en string) {
 		rr, ee := []rune(ru), []rune(en)
 		for i, r := range rr {
-			if i < len(ee) {
+			// Цели вне набора GS1 не берём: в КМ знаки «@ ^ $ # { } | ~»
+			// запрещены (касса их отвергает), а на русской клавиатуре те же
+			// клавиши дают допустимые «: " ; № Х Ъ /».
+			if i < len(ee) && ee[i] < 0x7f && gs1Allowed(byte(ee[i])) {
 				m[r] = ee[i]
 			}
 		}

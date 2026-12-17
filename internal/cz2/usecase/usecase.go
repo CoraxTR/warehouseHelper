@@ -163,7 +163,12 @@ func (uc *UseCase) SaveCodes(ctx context.Context, orderID, orderName string, raw
 			s = fixed
 		}
 		s = strings.TrimRight(marking.Canonical(s), "\r\n")
-		if !marking.Analyze(s).OK {
+		res := marking.Analyze(s)
+		if !res.OK {
+			if res.BadChars != "" {
+				return 0, fmt.Errorf("%w: недопустимые символы %q", cz2.ErrBadCode, res.BadChars)
+			}
+
 			return 0, fmt.Errorf("%w: %q", cz2.ErrBadCode, s)
 		}
 		codes = append(codes, cz2.Code{ProductID: c.ProductID, ProductName: c.ProductName, Code: s})

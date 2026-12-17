@@ -267,3 +267,14 @@ func TestSavedCodeEncodes(t *testing.T) {
 		t.Fatalf("EncodePNG: %v", err)
 	}
 }
+
+// Код с недопустимыми символами (касса их отвергает) не сохраняем.
+func TestSaveCodesBadChars(t *testing.T) {
+	uc := NewUseCase(&fakeClient{}, newFakeRepo())
+	_, err := uc.SaveCodes(context.Background(), "09a4d492-f9f2-11f1-0a80-1ce5000ad28a", "19191", []cz2.Code{
+		{ProductID: "p1", ProductName: "Соус", Code: "0100810020931822215Di4m@R^h'gpH93JKTS"},
+	})
+	if !errors.Is(err, cz2.ErrBadCode) {
+		t.Fatalf("err = %v, ждали ErrBadCode", err)
+	}
+}
