@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	ccase "warehouseHelper/internal/collab/usecase"
 	cucase "warehouseHelper/internal/complaints/usecase"
+	cz2ucase "warehouseHelper/internal/cz2/usecase"
 	ducecase "warehouseHelper/internal/daystate/usecase"
 	discucase "warehouseHelper/internal/discounts/usecase"
 	"warehouseHelper/internal/domain"
@@ -58,6 +59,10 @@ type Handler struct {
 	msFormsUC    *msordersuc.FormsUseCase
 	returnsUC    *retucase.UseCase
 
+	// Модуль «Честный знак 2.0»: заказ по ссылке из МС → маркированные товары →
+	// сканирование кодов маркировки → печать DataMatrix по номеру заказа.
+	cz2UC *cz2ucase.UseCase
+
 	// Модуль совместного сканирования: «комнаты», в которых одну приёмку
 	// собирают с нескольких машин (хост + гости).
 	collabUC *ccase.UseCase
@@ -81,7 +86,7 @@ type Handler struct {
 	notifUC *nucase.UseCase
 }
 
-func NewHandler(syncUC *msucase.SyncUseCase, ordersUC *msucase.OrdersUseCase, exportUC *rgucase.ExportToExcelUseCase, pdfUC *rgucase.ExportOrderPDFUseCase, barcodeUC *rgucase.ExportBarcodesToExcelUseCase, refGoUC *rgucase.RefGoCheckAgainstUseCase, wikiUC *wucase.WikiUseCase, goodsUC *gucase.GoodsUseCase, dayStateUC *ducecase.UseCase, qrUC *qucase.QRUseCase, msUC *msu.MSSuppliersUseCase, stockUC *sucase.StockUseCase, stockHub *stockws.Hub, receiveUC *rucase.BarcodeEditor, receivingUC *rucase.ReceivingUseCase, complaintsUC *cucase.UseCase, tasksUC *tusecase.UseCase, msOrdersUC *msordersuc.UseCase, msFormsUC *msordersuc.FormsUseCase, returnsUC *retucase.UseCase, collabUC *ccase.UseCase, inventoryUC *iucase.UseCase, discountsUC *discucase.UseCase, auditSearchUC auditSearchService, notifUC *nucase.UseCase, discountWindowCap, discountTelegramCap int) *Handler {
+func NewHandler(syncUC *msucase.SyncUseCase, ordersUC *msucase.OrdersUseCase, exportUC *rgucase.ExportToExcelUseCase, pdfUC *rgucase.ExportOrderPDFUseCase, barcodeUC *rgucase.ExportBarcodesToExcelUseCase, refGoUC *rgucase.RefGoCheckAgainstUseCase, wikiUC *wucase.WikiUseCase, goodsUC *gucase.GoodsUseCase, dayStateUC *ducecase.UseCase, qrUC *qucase.QRUseCase, msUC *msu.MSSuppliersUseCase, stockUC *sucase.StockUseCase, stockHub *stockws.Hub, receiveUC *rucase.BarcodeEditor, receivingUC *rucase.ReceivingUseCase, complaintsUC *cucase.UseCase, tasksUC *tusecase.UseCase, msOrdersUC *msordersuc.UseCase, msFormsUC *msordersuc.FormsUseCase, returnsUC *retucase.UseCase, collabUC *ccase.UseCase, inventoryUC *iucase.UseCase, discountsUC *discucase.UseCase, cz2UC *cz2ucase.UseCase, auditSearchUC auditSearchService, notifUC *nucase.UseCase, discountWindowCap, discountTelegramCap int) *Handler {
 	return &Handler{
 		syncUC:       syncUC,
 		ordersUC:     ordersUC,
@@ -106,6 +111,7 @@ func NewHandler(syncUC *msucase.SyncUseCase, ordersUC *msucase.OrdersUseCase, ex
 		collabUC:     collabUC,
 		inventoryUC:  inventoryUC,
 
+		cz2UC:               cz2UC,
 		discountsUC:         discountsUC,
 		discountWindowCap:   discountWindowCap,
 		discountTelegramCap: discountTelegramCap,

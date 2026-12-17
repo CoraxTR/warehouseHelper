@@ -1,0 +1,43 @@
+// Пакет cz2 — «Честный знак 2.0»: заводим заказ по ссылке из МойСклада
+// (uuid в ссылке), находим в нём маркированные товары, отсканированные коды
+// маркировки храним у себя, а по номеру заказа (name) печатаем GS1 DataMatrix
+// с подписью товара.
+package cz2
+
+import "errors"
+
+var (
+	// ErrBadOrderLink — во вводе нет uuid заказа.
+	ErrBadOrderLink = errors.New("не понял ссылку на заказ: нужен uuid из https://mskld.ru/ent/customerorder/<uuid>")
+	// ErrEmptyOrderName — пустой номер заказа.
+	ErrEmptyOrderName = errors.New("номер заказа не указан")
+	// ErrOrderNotFound — в базе нет отсканированных кодов для этого номера.
+	ErrOrderNotFound = errors.New("заказ не найден в базе: коды по нему ещё не заводили")
+	// ErrBadCode — строка не похожа на код маркировки (нет AI 01/21).
+	ErrBadCode = errors.New("не код маркировки")
+	// ErrNoCodes — ни одного кода не передано на сохранение.
+	ErrNoCodes = errors.New("ни одного кода для сохранения")
+)
+
+// MarkedPosition — маркированная позиция заказа: товар и сколько его штук
+// (на каждую штуку сканируется свой код маркировки).
+type MarkedPosition struct {
+	ProductID    string
+	Name         string
+	Qty          int
+	TrackingType string
+}
+
+// Order — заказ МойСклада, разобранный для страницы «Завести».
+type Order struct {
+	ID        string // uuid заказа
+	Name      string // номер заказа (name в МС)
+	Positions []MarkedPosition
+}
+
+// Code — отсканированный код маркировки позиции заказа.
+type Code struct {
+	ProductID   string
+	ProductName string
+	Code        string
+}

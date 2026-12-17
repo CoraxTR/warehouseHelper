@@ -103,6 +103,9 @@ type MSAssortment struct {
 	Meta MSMeta `json:"meta"`
 	Code string `json:"code"`
 	Name string `json:"name"`
+	// TrackingType — тип маркировки товара («Честный знак»): GROCERY, SEAFOOD…
+	// NOT_TRACKED — товар не маркируется (значение МС по умолчанию).
+	TrackingType string `json:"trackingType"`
 }
 
 type PositionSubInfo struct {

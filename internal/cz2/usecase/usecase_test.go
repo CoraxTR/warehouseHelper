@@ -1,0 +1,212 @@
+package usecase
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"warehouseHelper/internal/cz2"
+	"warehouseHelper/internal/cz2/marking"
+	"warehouseHelper/internal/msclient/client"
+)
+
+// fakeClient — заказ МойСклада из горстки позиций; остальное не нужно.
+type fakeClient struct {
+	order     *client.MSOrder
+	positions []client.MSPosition
+	err       error
+}
+
+func (f *fakeClient) FetchOrderByID(_ context.Context, _ string) (*client.MSOrder, json.RawMessage, error) {
+	if f.err != nil {
+		return nil, nil, f.err
+	}
+
+	return f.order, nil, nil
+}
+
+func (f *fakeClient) FetchOrderPositionsByHREF(_ context.Context, _ *client.MSOrder) ([]client.MSPosition, []json.RawMessage, error) {
+	if f.err != nil {
+		return nil, nil, f.err
+	}
+
+	return f.positions, nil, nil
+}
+
+// fakeRepo — коды в памяти: ключ — номер заказа.
+type fakeRepo struct {
+	orders map[string]string // номер → uuid
+	codes  map[string][]cz2.Code
+	saved  int
+}
+
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{orders: map[string]string{}, codes: map[string][]cz2.Code{}}
+}
+
+func (f *fakeRepo) SaveCZ2Codes(_ context.Context, orderID, orderName string, codes []cz2.Code) (int, error) {
+	f.orders[orderName] = orderID
+	have := map[string]bool{}
+	for _, c := range f.codes[orderName] {
+		have[c.Code] = true
+	}
+	added := 0
+	for _, c := range codes {
+		if have[c.Code] {
+			continue
+		}
+		have[c.Code] = true
+		f.codes[orderName] = append(f.codes[orderName], c)
+		added++
+	}
+	f.saved = added
+
+	return added, nil
+}
+
+func (f *fakeRepo) CZ2CodesByOrderName(_ context.Context, orderName string) ([]cz2.Code, error) {
+	return f.codes[orderName], nil
+}
+
+func posHREF(id string) client.MSMeta {
+	return client.MSMeta{HREF: "https://api.moysklad.ru/api/remap/1.2/entity/product/" + id}
+}
+
+func TestMarkedOrder(t *testing.T) {
+	const orderID = "09a4d492-f9f2-11f1-0a80-1ce5000ad28a"
+	fc := &fakeClient{
+		order: &client.MSOrder{ID: orderID, Name: "19191"},
+		positions: []client.MSPosition{
+			{Quantity: 1, Assortment: client.MSAssortment{Meta: posHREF("p-ikra"), Name: "Икра кеты", TrackingType: "SEAFOOD"}},
+			{Quantity: 5, Assortment: client.MSAssortment{Meta: posHREF("p-bread"), Name: "Хлеб", TrackingType: "NOT_TRACKED"}},
+			{Quantity: 2, Assortment: client.MSAssortment{Meta: posHREF("p-sous"), Name: "Соус", TrackingType: "GROCERY"}},
+			{Quantity: 0, Assortment: client.MSAssortment{Meta: posHREF("p-zero"), Name: "Ноль", TrackingType: "GROCERY"}},
+		},
+	}
+	uc := NewUseCase(fc, newFakeRepo())
+
+	order, err := uc.MarkedOrder(context.Background(), "https://mskld.ru/ent/customerorder/"+orderID)
+	if err != nil {
+		t.Fatalf("MarkedOrder: %v", err)
+	}
+	if order.ID != orderID || order.Name != "19191" {
+		t.Fatalf("шапка: %+v", order)
+	}
+	if len(order.Positions) != 2 {
+		t.Fatalf("маркированных позиций %d, ждали 2: %+v", len(order.Positions), order.Positions)
+	}
+	if p := order.Positions[0]; p.ProductID != "p-ikra" || p.Name != "Икра кеты" || p.Qty != 1 || p.TrackingType != "SEAFOOD" {
+		t.Fatalf("позиция 0: %+v", p)
+	}
+	if p := order.Positions[1]; p.ProductID != "p-sous" || p.Qty != 2 || p.TrackingType != "GROCERY" {
+		t.Fatalf("позиция 1: %+v", p)
+	}
+}
+
+func TestMarkedOrderBadLink(t *testing.T) {
+	uc := NewUseCase(&fakeClient{err: errors.New("не должны звать МС")}, newFakeRepo())
+	_, err := uc.MarkedOrder(context.Background(), "просто текст без ссылки")
+	if !errors.Is(err, cz2.ErrBadOrderLink) {
+		t.Fatalf("err = %v, ждали ErrBadOrderLink", err)
+	}
+}
+
+func TestMarkedOrderClientError(t *testing.T) {
+	uc := NewUseCase(&fakeClient{err: errors.New("МС недоступен")}, newFakeRepo())
+	_, err := uc.MarkedOrder(context.Background(), "09a4d492-f9f2-11f1-0a80-1ce5000ad28a")
+	if err == nil {
+		t.Fatal("ждали ошибку клиента")
+	}
+}
+
+func TestSaveCodes(t *testing.T) {
+	repo := newFakeRepo()
+	uc := NewUseCase(&fakeClient{}, repo)
+	const (
+		orderID  = "09a4d492-f9f2-11f1-0a80-1ce5000ad28a"
+		orderNum = " 19191 "
+	)
+	// Первый код пришёл с AIM-префиксом, его же дубль — в русской раскладке
+	// (после чистки строки совпадают — в базу идёт один), третий код — другой
+	// товар, четвёртый пустой (пропускается).
+	const want2 = "0100810020931860215TkkYiNbInt=o93XXSs"
+	codes := []cz2.Code{
+		{ProductID: "p1", ProductName: "Икра", Code: "]d20100810020931860215U6gY2?N-mQUA93CMa0"},
+		{ProductID: "p2", ProductName: "Соус", Code: want2},
+		{ProductID: "p1", ProductName: "Икра", Code: "0100810020931860215Г6пН2,Т-ьЙГФ93СЬф0"},
+		{ProductID: "p2", ProductName: "Соус", Code: "   "},
+	}
+	saved, err := uc.SaveCodes(context.Background(), orderID, orderNum, codes)
+	if err != nil {
+		t.Fatalf("SaveCodes: %v", err)
+	}
+	if saved != 2 {
+		t.Fatalf("сохранено %d, ждали 2", saved)
+	}
+	if repo.orders["19191"] != orderID {
+		t.Fatalf("uuid заказа в базе %q", repo.orders["19191"])
+	}
+	want := "0100810020931860215U6gY2?N-mQUA93CMa0"
+	if got := repo.codes["19191"][0].Code; got != want {
+		t.Fatalf("код 0: %q, ждали %q", got, want)
+	}
+	if got := repo.codes["19191"][1].Code; got != want2 {
+		t.Fatalf("код 1: %q, ждали %q", got, want2)
+	}
+	// Повторный скан — не дубль и не ошибка.
+	saved, err = uc.SaveCodes(context.Background(), orderID, orderNum, codes[:1])
+	if err != nil || saved != 0 {
+		t.Fatalf("повтор: saved=%d err=%v, ждали 0/nil", saved, err)
+	}
+	if len(repo.codes["19191"]) != 2 {
+		t.Fatalf("дубли в базе: %+v", repo.codes["19191"])
+	}
+}
+
+func TestSaveCodesBadCode(t *testing.T) {
+	uc := NewUseCase(&fakeClient{}, newFakeRepo())
+	_, err := uc.SaveCodes(context.Background(), "09a4d492-f9f2-11f1-0a80-1ce5000ad28a", "19191", []cz2.Code{
+		{ProductID: "p1", ProductName: "Икра", Code: "ABC123"},
+	})
+	if !errors.Is(err, cz2.ErrBadCode) {
+		t.Fatalf("err = %v, ждали ErrBadCode", err)
+	}
+}
+
+func TestSaveCodesEmpty(t *testing.T) {
+	uc := NewUseCase(&fakeClient{}, newFakeRepo())
+	_, err := uc.SaveCodes(context.Background(), "09a4d492-f9f2-11f1-0a80-1ce5000ad28a", "19191", []cz2.Code{{Code: ""}})
+	if !errors.Is(err, cz2.ErrNoCodes) {
+		t.Fatalf("err = %v, ждали ErrNoCodes", err)
+	}
+	_, err = uc.SaveCodes(context.Background(), "09a4d492-f9f2-11f1-0a80-1ce5000ad28a", "  ", []cz2.Code{{Code: "0100810020931860215U6gY2?N-mQUA93CMa0"}})
+	if !errors.Is(err, cz2.ErrEmptyOrderName) {
+		t.Fatalf("err = %v, ждали ErrEmptyOrderName", err)
+	}
+}
+
+func TestOrderCodes(t *testing.T) {
+	repo := newFakeRepo()
+	repo.codes["19191"] = []cz2.Code{{ProductID: "p1", ProductName: "Икра", Code: "0100810020931860215U6gY2?N-mQUA93CMa0"}}
+	uc := NewUseCase(&fakeClient{}, repo)
+
+	name, codes, err := uc.OrderCodes(context.Background(), " 19191 ")
+	if err != nil || name != "19191" || len(codes) != 1 {
+		t.Fatalf("OrderCodes: name=%q codes=%d err=%v", name, len(codes), err)
+	}
+	if _, _, err := uc.OrderCodes(context.Background(), ""); !errors.Is(err, cz2.ErrEmptyOrderName) {
+		t.Fatalf("пустой номер: err = %v", err)
+	}
+	if _, _, err := uc.OrderCodes(context.Background(), "99999"); !errors.Is(err, cz2.ErrOrderNotFound) {
+		t.Fatalf("неизвестный номер: err = %v", err)
+	}
+}
+
+// Код из стенда после нормализации снова собирается в символ (страховка от
+// расхождения «сохранили одно — печатаем другое»).
+func TestSavedCodeEncodes(t *testing.T) {
+	if _, err := marking.EncodePNG("0100810020931860215U6gY2?N-mQUA93CMa0"); err != nil {
+		t.Fatalf("EncodePNG: %v", err)
+	}
+}

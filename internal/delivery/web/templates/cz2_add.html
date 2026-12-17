@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Завести заказ — Честный знак 2.0</title>
+    <link rel="stylesheet" href="/static/raven-guard.css">
+    <script src="/static/theme.js"></script>
+</head>
+
+<body>
+    <header class="brandbar">
+        <a class="brandbar__brand" href="/"><svg class="brandbar__emblem" viewBox="0 0 64 64" aria-hidden="true"><circle class="em__shade" cx="35" cy="25" r="14"/><polygon class="em__shade" points="6,26 30,17 28,27"/><polygon class="em__shade" points="13,35 28,27 26,36"/><circle class="em__eye" cx="34" cy="23" r="3.6"/><circle class="em__glint" cx="33" cy="22" r="1.1"/></svg><span class="brandbar__name">ВОРОН&nbsp;&middot;&nbsp;СКЛАД</span></a>
+        <div class="brandbar__right">
+            <span class="brandbar__motto">Приёмка или смерть</span>
+            <span class="themeswitch" id="theme-switch">
+                <span class="themeswitch__label" id="theme-label"><span class="themeswitch__label-night">Нормальная тема</span><span class="themeswitch__label-day">Любитель щурится</span></span>
+                <button class="themeswitch__track" id="theme-toggle" type="button"
+                 role="switch" aria-checked="false" aria-label="Тема оформления"
+                 title="Переключить на «Любитель щурится»">
+                    <span class="themeswitch__knob"></span>
+                </button>
+            </span>
+        </div>
+    </header>
+    {{template "nav"}}
+
+    <div class="topbar">
+        <a class="btn btn-cancel cancel" href="/cz2">← Честный знак 2.0</a>
+        <h1>Завести заказ</h1>
+    </div>
+
+    <div class="scan-block">
+        <div class="constraint hint">Отсканируйте ссылку на заказ из МойСклада — вида <b>https://mskld.ru/ent/customerorder/&lt;uuid&gt;</b> — и нажмите Enter (или кнопку). Если включена русская раскладка, буквы переведутся в латиницу сами.</div>
+        {{if .Error}}<div class="error">{{.Error}}</div>{{end}}
+        <form method="get" action="/cz2/add" id="cz2-add-form">
+            <input id="order-input" type="text" name="order" value="{{.Order}}" autocomplete="off" autofocus placeholder="Ссылка на заказ или uuid…">
+            <button class="btn btn-save" type="submit">Открыть заказ</button>
+        </form>
+    </div>
+
+    <script>
+        // Перевод символов, набранных в русской раскладке, обратно в латиницу —
+        // тот же порядок клавиш Windows ЙЦУКЕН, что и на сервере (marking.FixLayout).
+        // Только ES5 (старые браузеры склада).
+        (function () {
+            var enLo = "`1234567890-=qwertyuiop[]\\asdfghjkl;'zxcvbnm,./";
+            var ruLo = "ё1234567890-=йцукенгшщзхъ\\фывапролджэячсмитьбю.";
+            var enHi = "~!@#$%^&*()_+QWERTYUIOP{}|ASDFGHJKL:\"ZXCVBNM<>?";
+            var ruHi = "Ё!\"№;%:?*()_+ЙЦУКЕНГШЩЗХЪ/ФЫВАПРОЛДЖЭЯЧСМИТЬБЮ,";
+            var map = {};
+            function put(ru, en) {
+                for (var i = 0; i < ru.length && i < en.length; i++) {
+                    map[ru.charAt(i)] = en.charAt(i);
+                }
+            }
+            put(ruLo, enLo);
+            put(ruHi, enHi);
+
+            function hasCyr(s) {
+                return /[а-яА-ЯёЁ№]/.test(s);
+            }
+
+            function fixLayout(s) {
+                if (!hasCyr(s)) {
+                    return s;
+                }
+                var out = "";
+                for (var i = 0; i < s.length; i++) {
+                    var ch = s.charAt(i);
+                    out += map.hasOwnProperty(ch) ? map[ch] : ch;
+                }
+                return out;
+            }
+
+            var input = document.getElementById('order-input');
+            if (!input) {
+                return;
+            }
+            input.addEventListener('input', function () {
+                var fixed = fixLayout(input.value);
+                if (fixed !== input.value) {
+                    input.value = fixed;
+                }
+            });
+        })();
+    </script>
+</body>
+
+</html>

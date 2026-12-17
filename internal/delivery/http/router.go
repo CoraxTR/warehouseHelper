@@ -75,6 +75,13 @@ func NewRouter(h *Handler) *http.ServeMux {
 	mux.HandleFunc("/qrcodes/list", h.QRList)                                // GET — таблица заказов с фото
 	mux.Handle("/qrcodes/photos/", http.StripPrefix("/qrcodes/photos/", qrPhotosHandler(h.qrUC.PhotosDir())))
 
+	// Модуль «Честный знак 2.0»: заказ по ссылке из МС → сканирование кодов
+	// маркировки → печать DataMatrix по номеру заказа.
+	mux.HandleFunc("/cz2", h.CZ2Page)      // GET — хаб модуля
+	mux.HandleFunc("/cz2/add", h.CZ2Add)   // GET — завести заказ по ссылке из МС
+	mux.HandleFunc("/cz2/save", h.CZ2Save) // POST — сохранить отсканированные коды
+	mux.HandleFunc("/cz2/view", h.CZ2View) // GET — знаки заказа по номеру (name)
+
 	// Модуль «МойСклад»: хаб и справочник поставщиков.
 	mux.HandleFunc("/ms", h.MsPage)                                   // GET — хаб
 	mux.HandleFunc("/ms/suppliers", h.SuppliersList)                  // GET — список поставщиков
