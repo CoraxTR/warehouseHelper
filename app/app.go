@@ -17,6 +17,7 @@ import (
 	"warehouseHelper/internal/config"
 	ducase "warehouseHelper/internal/discounts/usecase"
 	"warehouseHelper/internal/metrics"
+	msucase "warehouseHelper/internal/msclient/usecase"
 	nucase "warehouseHelper/internal/notifications/usecase"
 	tusecase "warehouseHelper/internal/tasks/usecase"
 	"warehouseHelper/internal/telegram"
@@ -369,7 +370,7 @@ func (a *App) initBotPoller() {
 	mailingUC := a.di.DiscountsUC()
 	notifUC := a.di.NotificationsUC()
 	poller := telegram.NewPoller(token, func(ctx context.Context, cb telegram.CallbackQuery) error {
-		return handleCallback(ctx, complaintsUC, tasksUC, mailingUC, notifUC, cb)
+		return handleCallback(ctx, complaintsUC, tasksUC, mailingUC, notifUC, a.di.ShipmentEnsurer(), cb)
 	})
 	poller.SetMessageHandler(a.botMessageHandler())
 
@@ -417,11 +418,26 @@ type mailingCallbackHandler interface {
 	RedoPhoto(ctx context.Context, callbackQueryID string, chatID, messageID int64, callbackData string) error
 }
 
+// shipmentCZ2CallbackHandler — кнопки отгрузки маркированных заказов
+// («Честный знак 2.0» + РефГо): «Отгрузить повторно» под ошибкой «нет кодов
+// честного знака» и «Прикрепил» под сообщением «прикрепить вывод».
+type shipmentCZ2CallbackHandler interface {
+	HandleCZ2Retry(ctx context.Context, callbackQueryID string, chatID, messageID int64, orderID string) error
+	HandleCZ2Attached(ctx context.Context, callbackQueryID string, chatID, messageID int64, orderID string) error
+}
+
 // handleCallback — диспетчер нажатий inline-кнопок бота: по префиксу данных
 // кнопки нажатие уходит своему модулю. Поллер один на токен, а кнопки
-// принадлежат разным модулям (жалобы, внутренние задачи, скидки) — диспетчер
-// живёт здесь, а не внутри модуля. Чужие данные — не наше нажатие, молчание.
-func handleCallback(ctx context.Context, complaints complaintCallbackHandler, tasks taskCallbackHandler, mailing mailingCallbackHandler, notifs notifCallbackHandler, cb telegram.CallbackQuery) error {
+// принадлежат разным модулям (жалобы, внутренние задачи, скидки, отгрузка
+// маркированных заказов) — диспетчер живёт здесь, а не внутри модуля. Чужие
+// данные — не наше нажатие, молчание.
+func handleCallback(ctx context.Context, complaints complaintCallbackHandler, tasks taskCallbackHandler, mailing mailingCallbackHandler, notifs notifCallbackHandler, ship shipmentCZ2CallbackHandler, cb telegram.CallbackQuery) error {
+	if orderID, ok := strings.CutPrefix(cb.Data, msucase.RetryCallbackPrefix); ok {
+		return ship.HandleCZ2Retry(ctx, cb.ID, cb.ChatID, cb.MessageID, orderID)
+	}
+	if orderID, ok := strings.CutPrefix(cb.Data, msucase.AttachCallbackPrefix); ok {
+		return ship.HandleCZ2Attached(ctx, cb.ID, cb.ChatID, cb.MessageID, orderID)
+	}
 	if cb.Data == ducase.MailingSkipCallback {
 		return mailing.SkipMailing(ctx, cb.ID, cb.ChatID, cb.MessageID)
 	}

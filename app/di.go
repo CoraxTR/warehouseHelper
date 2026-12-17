@@ -246,7 +246,7 @@ func (d *DIContainer) StockStatusNotifier() *stockStatusNotifier {
 
 func (d *DIContainer) ShipmentEnsurer() *msucase.OrderShipmentEnsurer {
 	if d.shipmentEnsurer == nil {
-		d.shipmentEnsurer = msucase.NewOrderShipmentEnsurer(d.MSClient(), d.TelegramNotifier())
+		d.shipmentEnsurer = msucase.NewOrderShipmentEnsurer(d.MSClient(), d.TelegramNotifier(), d.CZ2UC(), d.OrdersRepository())
 	}
 
 	return d.shipmentEnsurer

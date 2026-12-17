@@ -57,6 +57,21 @@ func (s *stubMailing) RedoPhoto(_ context.Context, callbackQueryID string, chatI
 	return nil
 }
 
+// stubShipmentCZ2 — кнопки отгрузки маркированных заказов в тесте диспетчера.
+type stubShipmentCZ2 struct{ calls []string }
+
+func (s *stubShipmentCZ2) HandleCZ2Retry(_ context.Context, callbackQueryID string, chatID, messageID int64, orderID string) error {
+	s.calls = append(s.calls, fmt.Sprintf("retry:%s:%d:%d:%s", callbackQueryID, chatID, messageID, orderID))
+
+	return nil
+}
+
+func (s *stubShipmentCZ2) HandleCZ2Attached(_ context.Context, callbackQueryID string, chatID, messageID int64, orderID string) error {
+	s.calls = append(s.calls, fmt.Sprintf("attached:%s:%d:%d:%s", callbackQueryID, chatID, messageID, orderID))
+
+	return nil
+}
+
 // Диспетчер нажатий: кнопка уходит своему модулю по префиксу данных, чужие
 // данные не трогают никого. message_id доезжает до модуля задач — по нему тот
 // правит кнопки и текст в том же сообщении.
@@ -72,6 +87,8 @@ func TestHandleCallbackRoutes(t *testing.T) {
 		{"пропуск рассылки", "ds:skip", []string{"skip:cb-1:-1005:777"}},
 		{"переделать фото", "ds:ph:p1@2026-09-23", []string{"redo:cb-1:-1005:777:ds:ph:p1@2026-09-23"}},
 		{"кнопка уведомлений", "nt:new", []string{"notif:cb-1:-1005:777:nt:new"}},
+		{"отгрузить повторно", "cz2retry:order-1", []string{"retry:cb-1:-1005:777:order-1"}},
+		{"прикрепил", "cz2att:order-1", []string{"attached:cb-1:-1005:777:order-1"}},
 		{"чужие данные", "some_button:1", nil},
 		{"пустые данные", "", nil},
 		{"битые данные задачи", "task_done:семь", nil},
@@ -79,14 +96,15 @@ func TestHandleCallbackRoutes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.title, func(t *testing.T) {
 			complaints, tasks, mailing := &stubComplaints{}, &stubTasks{}, &stubMailing{}
-			notifications := &stubNotifications{}
+			notifications, ship := &stubNotifications{}, &stubShipmentCZ2{}
 			cb := telegram.CallbackQuery{ID: "cb-1", ChatID: -1005, MessageID: 777, Data: tt.data}
 
-			if err := handleCallback(context.Background(), complaints, tasks, mailing, notifications, cb); err != nil {
+			if err := handleCallback(context.Background(), complaints, tasks, mailing, notifications, ship, cb); err != nil {
 				t.Fatalf("диспетчер: %v", err)
 			}
 
 			got := append(append(append(append([]string{}, complaints.calls...), tasks.calls...), mailing.calls...), notifications.calls...)
+			got = append(got, ship.calls...)
 			if len(got) != len(tt.want) {
 				t.Fatalf("вызовы %v, want %v", got, tt.want)
 			}

@@ -2,7 +2,10 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
 
 	"warehouseHelper/internal/cz2"
 )
@@ -81,4 +84,80 @@ func (pg *PGClient) CZ2CodesByOrderName(ctx context.Context, orderName string) (
 	}
 
 	return codes, nil
+}
+
+// CZ2CodesByOrderUUID — коды заказа по uuid заказа МойСклада (так заказ
+// находит отгрузка РефГо: uuid у неё есть из экспорта).
+func (pg *PGClient) CZ2CodesByOrderUUID(ctx context.Context, orderUUID string) ([]cz2.Code, error) {
+	rows, err := pg.Pool.Query(ctx, `SELECT c.product_id, c.product_name, c.code
+		FROM cz2_codes c
+		 JOIN cz2_orders o ON o.id = c.order_id
+		 WHERE o.order_uuid = $1
+		 ORDER BY c.id`,
+		orderUUID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query cz2 codes by uuid %q: %w", orderUUID, err)
+	}
+	defer rows.Close()
+
+	codes := make([]cz2.Code, 0)
+	for rows.Next() {
+		var c cz2.Code
+		if err := rows.Scan(&c.ProductID, &c.ProductName, &c.Code); err != nil {
+			return nil, fmt.Errorf("scan cz2 code: %w", err)
+		}
+		codes = append(codes, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows cz2 codes by uuid: %w", err)
+	}
+
+	return codes, nil
+}
+
+// SaveCZ2ShipNotice — сохранить (или перезаписать) уведомление «нет кодов ЧЗ»
+// по заказу: одно на заказ, хранит имя/номер РефГо и сообщение в чате.
+func (pg *PGClient) SaveCZ2ShipNotice(ctx context.Context, n cz2.ShipNotice) error {
+	_, err := pg.Pool.Exec(ctx, `INSERT INTO cz2_ship_notices
+		(order_id, order_name, refgo_number, chat_id, message_id)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (order_id) DO UPDATE SET
+			order_name = EXCLUDED.order_name,
+			refgo_number = EXCLUDED.refgo_number,
+			chat_id = EXCLUDED.chat_id,
+			message_id = EXCLUDED.message_id`,
+		n.OrderID, n.OrderName, n.RefgoNumber, n.ChatID, n.MessageID,
+	)
+	if err != nil {
+		return fmt.Errorf("save cz2 ship notice %s: %w", n.OrderID, err)
+	}
+
+	return nil
+}
+
+// CZ2ShipNotice — уведомление по заказу; nil, если его нет.
+func (pg *PGClient) CZ2ShipNotice(ctx context.Context, orderID string) (*cz2.ShipNotice, error) {
+	var n cz2.ShipNotice
+	err := pg.Pool.QueryRow(ctx, `SELECT order_id, order_name, refgo_number, chat_id, message_id
+		FROM cz2_ship_notices WHERE order_id = $1`, orderID).
+		Scan(&n.OrderID, &n.OrderName, &n.RefgoNumber, &n.ChatID, &n.MessageID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query cz2 ship notice %s: %w", orderID, err)
+	}
+
+	return &n, nil
+}
+
+// DeleteCZ2ShipNotice — убрать уведомление по заказу (отгрузка получилась).
+func (pg *PGClient) DeleteCZ2ShipNotice(ctx context.Context, orderID string) error {
+	_, err := pg.Pool.Exec(ctx, `DELETE FROM cz2_ship_notices WHERE order_id = $1`, orderID)
+	if err != nil {
+		return fmt.Errorf("delete cz2 ship notice %s: %w", orderID, err)
+	}
+
+	return nil
 }

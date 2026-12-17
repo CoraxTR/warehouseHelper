@@ -52,3 +52,34 @@ type Code struct {
 	ProductName string
 	Code        string
 }
+
+// MissingPosition — маркированный товар заказа, на который не хватает
+// отсканированных кодов (Need — штук по заказу, Have — кодов в базе).
+type MissingPosition struct {
+	ProductID string
+	Name      string
+	Need      int
+	Have      int
+}
+
+// OrderCodes — состояние маркировки заказа для отгрузки: маркированные
+// позиции из МС, отсканированные коды из базы и чего не хватает.
+type OrderCodes struct {
+	Order   Order
+	Codes   []Code
+	Missing []MissingPosition
+}
+
+// Complete — на каждую маркированную штуку заказа есть код.
+func (o OrderCodes) Complete() bool { return len(o.Missing) == 0 }
+
+// ShipNotice — уведомление «нет кодов честного знака» для заказа отгрузки
+// РефГо: текст для повторной попытки (имя заказа и номер РефГо) и сообщение в
+// чате, которое надо убрать, когда отгрузка получилась.
+type ShipNotice struct {
+	OrderID     string
+	OrderName   string
+	RefgoNumber string
+	ChatID      int64
+	MessageID   int64
+}
