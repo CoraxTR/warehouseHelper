@@ -12,6 +12,7 @@ import (
 	cphotos "warehouseHelper/internal/complaints/photostore"
 	cucase "warehouseHelper/internal/complaints/usecase"
 	"warehouseHelper/internal/config"
+	cz2usecase "warehouseHelper/internal/cz2/usecase"
 	ducecase "warehouseHelper/internal/daystate/usecase"
 	myhttp "warehouseHelper/internal/delivery/http"
 	"warehouseHelper/internal/discounts"
@@ -85,6 +86,7 @@ type DIContainer struct {
 	orderCoeffUC    *oucase.UseCase
 	dayStateUC      *ducecase.UseCase
 	qrUC            *qucase.QRUseCase
+	cz2UC           *cz2usecase.UseCase
 	msUC            *msu.MSSuppliersUseCase
 	msOrdersUC      *mordersuc.UseCase
 	msFormsUC       *mordersuc.FormsUseCase
@@ -379,6 +381,16 @@ func (d *DIContainer) DayStateUC() *ducecase.UseCase {
 	d.GoodsUC().SetCalendarAvailability(d.dayStateUC)
 
 	return d.dayStateUC
+}
+
+// CZ2UC — сценарии модуля «Честный знак 2.0»: заказ из МС по ссылке,
+// маркированные товары, коды маркировки; PGClient реализует Repository.
+func (d *DIContainer) CZ2UC() *cz2usecase.UseCase {
+	if d.cz2UC == nil {
+		d.cz2UC = cz2usecase.NewUseCase(d.MSClient(), d.OrdersRepository())
+	}
+
+	return d.cz2UC
 }
 
 // QRUC — сценарии модуля «Честный знак»; PGClient реализует qucase.QRRepository.
@@ -779,7 +791,7 @@ func (d *DIContainer) SiteCheckUC() *scucase.UseCase {
 
 func (d *DIContainer) Handler() *myhttp.Handler {
 	if d.handlers == nil {
-		d.handlers = myhttp.NewHandler(d.SyncUC(), d.OrdersUC(), d.ExcelExportUC(), d.PdfExportUC(), d.BarcodeExportUC(), d.RefGoCheckAgainstUC(), d.WikiUC(), d.GoodsUC(), d.DayStateUC(), d.QRUC(), d.SuppliersUC(), d.StockUC(), d.StockHub(), d.ReceiveBarcodes(), d.ReceivingUC(), d.ComplaintsUC(), d.TasksUC(), d.MSOrdersUC(), d.MSFormsUC(), d.ReturnsUC(), d.CollabUC(), d.InventoryUC(), d.DiscountsUC(), d.AuditSearchUC(), d.NotificationsUC(), d.Config().DiscountWindowCap, d.Config().DiscountTelegramCap)
+		d.handlers = myhttp.NewHandler(d.SyncUC(), d.OrdersUC(), d.ExcelExportUC(), d.PdfExportUC(), d.BarcodeExportUC(), d.RefGoCheckAgainstUC(), d.WikiUC(), d.GoodsUC(), d.DayStateUC(), d.QRUC(), d.SuppliersUC(), d.StockUC(), d.StockHub(), d.ReceiveBarcodes(), d.ReceivingUC(), d.ComplaintsUC(), d.TasksUC(), d.MSOrdersUC(), d.MSFormsUC(), d.ReturnsUC(), d.CollabUC(), d.InventoryUC(), d.DiscountsUC(), d.CZ2UC(), d.AuditSearchUC(), d.NotificationsUC(), d.Config().DiscountWindowCap, d.Config().DiscountTelegramCap)
 	}
 
 	return d.handlers

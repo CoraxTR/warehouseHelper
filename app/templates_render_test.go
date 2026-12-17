@@ -37,6 +37,11 @@ func TestTemplatesRender(t *testing.T) {
 		name string
 		file string
 		data any
+		// want — подстрока, которая обязана быть в отрисованной странице
+		// (пусто — не проверяем). Нужна там, где html/template молча
+		// подменяет URL на #ZgotmplZ: страница формально рендерится, а
+		// картинки нет.
+		want string
 	}{
 		{
 			name: "приёмка: поставщик выбран",
@@ -226,6 +231,73 @@ func TestTemplatesRender(t *testing.T) {
 				},
 			},
 		},
+		{
+			// «Честный знак 2.0»: хаб модуля — две кнопки, данных нет.
+			name: "честный знак 2.0: хаб",
+			file: "cz2.html",
+			data: nil,
+		},
+		{
+			name: "честный знак 2.0: завести заказ (ошибка ссылки)",
+			file: "cz2_add.html",
+			data: map[string]any{
+				"Order": "https://mskld.ru/ent/customerorder/…", "Error": "Не понял ссылку",
+			},
+		},
+		{
+			// Заказ: один товар на две штуки — ячейка товара с rowspan, две
+			// строки штрих-кодов.
+			name: "честный знак 2.0: заказ, таблица товар/штрих-код",
+			file: "cz2_order.html",
+			data: map[string]any{
+				"Order": map[string]any{"ID": "09a4d492-f9f2-11f1-0a80-1ce5000ad28a", "Name": "19191"},
+				"Rows": []any{
+					map[string]any{"ProductID": "p1", "ProductName": "Икра кеты зернистая", "First": true, "RowSpan": 2},
+					map[string]any{"ProductID": "p1", "ProductName": "Икра кеты зернистая", "First": false, "RowSpan": 2},
+				},
+				"Values": []string{"0100810020931860215U6gY2?N-mQUA", ""},
+				"Error":  "",
+			},
+		},
+		{
+			name: "честный знак 2.0: заказ без маркированных товаров",
+			file: "cz2_order.html",
+			data: map[string]any{
+				"Order":  map[string]any{"ID": "id", "Name": "19192"},
+				"Rows":   []any{},
+				"Values": []string{},
+				"Error":  "",
+			},
+		},
+		{
+			name: "честный знак 2.0: просмотреть (форма номера)",
+			file: "cz2_view.html",
+			data: map[string]any{"Number": "19191", "Error": ""},
+		},
+		{
+			// Знаки: картинка DataMatrix в data-URI и подпись товара под ней.
+			name: "честный знак 2.0: знаки заказа с подписями",
+			file: "cz2_codes.html",
+			want: "data:image/png;base64,iVBORw0KGgo=",
+			data: map[string]any{
+				"OrderName": "19191",
+				"Saved":     2,
+				"Cards": []any{
+					map[string]any{
+						"ProductName": "Икра кеты зернистая",
+						"Code":        "0100810020931860215U6gY2?N-mQUA",
+						"DataURI":     template.URL("data:image/png;base64,iVBORw0KGgo="),
+						"Error":       "",
+					},
+					map[string]any{
+						"ProductName": "Соус Jack Daniel's",
+						"Code":        "0100810020931860215TkkYiNbInt=o",
+						"DataURI":     template.URL("data:image/png;base64,iVBORw0KGgo="),
+						"Error":       "",
+					},
+				},
+			},
+		},
 	}
 
 	for _, c := range cases {
@@ -240,6 +312,9 @@ func TestTemplatesRender(t *testing.T) {
 			}
 			if buf.Len() < 2000 {
 				t.Fatalf("%s: подозрительно короткий результат — %d байт (пустой экран?)", c.file, buf.Len())
+			}
+			if c.want != "" && !strings.Contains(buf.String(), c.want) {
+				t.Fatalf("%s: в странице нет %q (html/template подменил URL?)", c.file, c.want)
 			}
 		})
 	}
