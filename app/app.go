@@ -369,8 +369,10 @@ func (a *App) initBotPoller() {
 	tasksUC := a.di.TasksUC()
 	mailingUC := a.di.DiscountsUC()
 	notifUC := a.di.NotificationsUC()
+	// Геттер отгрузок — тоже здесь: за ним пул МС, из ctx-функции линт ругается.
+	shipUC := a.di.ShipmentEnsurer()
 	poller := telegram.NewPoller(token, func(ctx context.Context, cb telegram.CallbackQuery) error {
-		return handleCallback(ctx, complaintsUC, tasksUC, mailingUC, notifUC, a.di.ShipmentEnsurer(), cb)
+		return handleCallback(ctx, complaintsUC, tasksUC, mailingUC, notifUC, shipUC, cb)
 	})
 	poller.SetMessageHandler(a.botMessageHandler())
 
