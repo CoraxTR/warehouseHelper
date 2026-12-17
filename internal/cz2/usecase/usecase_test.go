@@ -15,6 +15,7 @@ import (
 type fakeClient struct {
 	order     *client.MSOrder
 	positions []client.MSPosition
+	search    []client.MSOrder
 	err       error
 }
 
@@ -32,6 +33,14 @@ func (f *fakeClient) FetchOrderPositionsByHREF(_ context.Context, _ *client.MSOr
 	}
 
 	return f.positions, nil, nil
+}
+
+func (f *fakeClient) SearchCustomerOrdersByName(_ context.Context, _ string) ([]client.MSOrder, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+
+	return f.search, nil
 }
 
 // fakeRepo — коды в памяти: ключ — номер заказа.
@@ -106,7 +115,7 @@ func TestMarkedOrder(t *testing.T) {
 
 func TestMarkedOrderBadLink(t *testing.T) {
 	uc := NewUseCase(&fakeClient{err: errors.New("не должны звать МС")}, newFakeRepo())
-	_, err := uc.MarkedOrder(context.Background(), "просто текст без ссылки")
+	_, err := uc.MarkedOrder(context.Background(), "https://example.com/nothing")
 	if !errors.Is(err, cz2.ErrBadOrderLink) {
 		t.Fatalf("err = %v, ждали ErrBadOrderLink", err)
 	}
@@ -117,6 +126,54 @@ func TestMarkedOrderClientError(t *testing.T) {
 	_, err := uc.MarkedOrder(context.Background(), "09a4d492-f9f2-11f1-0a80-1ce5000ad28a")
 	if err == nil {
 		t.Fatal("ждали ошибку клиента")
+	}
+}
+
+func TestFindOrdersByName(t *testing.T) {
+	// Три заказа с одним номером (номер повторяется год от года) — отдаём
+	// списком оператору, свежие сверху; неточные имена отсеиваются.
+	fc := &fakeClient{search: []client.MSOrder{
+		{ID: "old-2021", Name: "19191", Moment: "2021-11-05 10:09:00.000", Sum: 113543500},
+		{ID: "new-2026", Name: "19191", Moment: "2026-12-05 23:10:00.000", Sum: 64020000},
+		{ID: "mid-2023", Name: "19191", Moment: "2023-12-27 19:56:00.000", Sum: 118153500},
+		{ID: "other", Name: "191910", Moment: "2026-12-06 00:00:00.000"},
+	}}
+	uc := NewUseCase(fc, newFakeRepo())
+
+	cands, err := uc.FindOrdersByName(context.Background(), " 19191 ")
+	if err != nil {
+		t.Fatalf("FindOrdersByName: %v", err)
+	}
+	if len(cands) != 3 {
+		t.Fatalf("кандидатов %d, ждали 3 (неточное имя отсеивается): %+v", len(cands), cands)
+	}
+	want := []string{"new-2026", "mid-2023", "old-2021"}
+	for i, id := range want {
+		if cands[i].ID != id {
+			t.Errorf("кандидат %d: %s, ждали %s (свежие сверху)", i, cands[i].ID, id)
+		}
+	}
+}
+
+func TestFindOrdersByNameEmpty(t *testing.T) {
+	fc := &fakeClient{search: []client.MSOrder{
+		{ID: "other", Name: "19190", Moment: "2026-12-05 23:10:00.000"},
+	}}
+	uc := NewUseCase(fc, newFakeRepo())
+	cands, err := uc.FindOrdersByName(context.Background(), "19191")
+	if err != nil {
+		t.Fatalf("err = %v, ждали пустой список без ошибки", err)
+	}
+	if len(cands) != 0 {
+		t.Fatalf("кандидатов %d, ждали 0", len(cands))
+	}
+}
+
+func TestMarkedOrderNumberIsNotLink(t *testing.T) {
+	uc := NewUseCase(&fakeClient{}, newFakeRepo())
+	_, err := uc.MarkedOrder(context.Background(), "19191")
+	if !errors.Is(err, cz2.ErrBadOrderLink) {
+		t.Fatalf("err = %v, ждали ErrBadOrderLink (MarkedOrder — только по uuid)", err)
 	}
 }
 

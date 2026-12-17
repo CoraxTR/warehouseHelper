@@ -430,6 +430,20 @@ func TestTemplatesRenderCZ2(t *testing.T) {
 			data: map[string]any{"Number": "19191", "Error": ""},
 		},
 		{
+			// Выбор заказа по номеру (номер повторяется год от года):
+			// список найденных, свежие сверху, ссылка «Выбрать» ведёт на uuid.
+			name: "честный знак 2.0: выбор заказа по номеру",
+			file: "cz2_pick.html",
+			data: map[string]any{
+				"Name": "19191",
+				"Rows": []any{
+					map[string]any{"ID": "211a86f4-b955-11f0-0a80-182e0028d0b8", "Name": "19191", "Date": "05.12.2026", "Sum": "6402.00"},
+					map[string]any{"ID": "77c02f71-3e07-11ec-0a80-0d8000274411", "Name": "19191", "Date": "05.11.2021", "Sum": "11815.35"},
+				},
+			},
+			want: "/cz2/add?order=211a86f4-b955-11f0-0a80-182e0028d0b8",
+		},
+		{
 			// Знаки: картинка DataMatrix в data-URI и подпись товара под ней.
 			name: "честный знак 2.0: знаки заказа с подписями",
 			file: "cz2_codes.html",

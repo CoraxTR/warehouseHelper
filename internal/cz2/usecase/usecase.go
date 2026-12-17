@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"warehouseHelper/internal/cz2"
@@ -23,6 +24,9 @@ type OrderClient interface {
 	// FetchOrderPositionsByHREF — позиции заказа с expand=assortment: имя,
 	// внутренний код и trackingType товара приезжают в строке.
 	FetchOrderPositionsByHREF(ctx context.Context, o *client.MSOrder) ([]client.MSPosition, []json.RawMessage, error)
+	// SearchCustomerOrdersByName — поиск заказа по точному номеру (name):
+	// GET customerorder?filter=name=…; номера в МС повторяются год от года.
+	SearchCustomerOrdersByName(ctx context.Context, name string) ([]client.MSOrder, error)
 }
 
 // Repository — хранилище модуля (реализует *postgres.PGClient).
@@ -58,7 +62,7 @@ func (uc *UseCase) MarkedOrder(ctx context.Context, rawLink string) (*cz2.Order,
 	}
 	positions, _, err := uc.client.FetchOrderPositionsByHREF(ctx, o)
 	if err != nil {
-		return nil, fmt.Errorf("позиции заказа %s: %w", id, err)
+		return nil, fmt.Errorf("позиции заказа %s: %w", o.Name, err)
 	}
 
 	res := &cz2.Order{ID: o.ID, Name: o.Name}
@@ -79,6 +83,45 @@ func (uc *UseCase) MarkedOrder(ctx context.Context, rawLink string) (*cz2.Order,
 	}
 
 	return res, nil
+}
+
+// FindOrdersByName — заказы МС с этим номером (name) для списка выбора:
+// номера повторяются год от года (у 19191 их три: 2021, 2023, 2026),
+// поэтому оператор сам выбирает нужный. Свежие сверху; фильтр МС по name
+// нестрогий, поэтому имя сверяем точно. Пустой список — заказа с таким
+// номером нет. Строка с «:»/«/»/«?» без uuid — чужая ссылка: ErrBadOrderLink.
+func (uc *UseCase) FindOrdersByName(ctx context.Context, rawName string) ([]cz2.OrderCandidate, error) {
+	name := strings.TrimSpace(rawName)
+	if name == "" || strings.ContainsAny(name, ":/?#") {
+		return nil, cz2.ErrBadOrderLink
+	}
+	rows, err := uc.client.SearchCustomerOrdersByName(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("поиск заказа %q в МС: %w", name, err)
+	}
+
+	cands := make([]cz2.OrderCandidate, 0, len(rows))
+	for _, r := range rows {
+		if r.Name == name {
+			cands = append(cands, cz2.OrderCandidate{ID: r.ID, Name: r.Name, Moment: r.Moment, Sum: r.Sum})
+		}
+	}
+	slices.SortStableFunc(cands, func(a, b cz2.OrderCandidate) int {
+		switch {
+		case a.Moment == b.Moment:
+			return 0
+		case a.Moment == "":
+			return 1
+		case b.Moment == "":
+			return -1
+		case a.Moment > b.Moment:
+			return -1
+		default:
+			return 1
+		}
+	})
+
+	return cands, nil
 }
 
 // isMarked: товар маркированный, если у него задан тип маркировки и это не
