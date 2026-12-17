@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -67,7 +68,7 @@ func (s *stubShipmentClient) SetDemandPositionTrackingCodes(_ context.Context, d
 	return nil
 }
 
-func (s *stubShipmentClient) UpdateDemandDescription(_ context.Context, _ string, description string) error {
+func (s *stubShipmentClient) UpdateDemandDescription(_ context.Context, _, description string) error {
 	s.descriptions = append(s.descriptions, description)
 
 	return nil
@@ -83,7 +84,7 @@ func (s *stubShipmentClient) CreateRetireOrder(_ context.Context, trackingType s
 	s.retireGroups = append(s.retireGroups, trackingType)
 	s.retirePositions[trackingType] = positions
 
-	return "0007" + string(rune('0'+len(s.retireGroups))), nil
+	return fmt.Sprintf("0007%d", len(s.retireGroups)), nil
 }
 
 // stubWarehouseNotifier — заглушка WarehouseNotifier, копит сообщения/кнопки.
@@ -102,7 +103,7 @@ func (s *stubWarehouseNotifier) NotifyWarehouse(text string) error {
 	return nil
 }
 
-func (s *stubWarehouseNotifier) SendWarehouseButtons(_ context.Context, text string, rows [][]domain.TGButton) (int64, int64, error) {
+func (s *stubWarehouseNotifier) SendWarehouseButtons(_ context.Context, text string, rows [][]domain.TGButton) (chatID, messageID int64, err error) {
 	s.sent = append(s.sent, text)
 	s.buttons = append(s.buttons, rows...)
 	s.nextMessageID++
@@ -150,12 +151,10 @@ func (s *stubNotices) SaveCZ2ShipNotice(_ context.Context, n cz2.ShipNotice) err
 	return nil
 }
 
-func (s *stubNotices) CZ2ShipNotice(_ context.Context, orderID string) (*cz2.ShipNotice, error) {
-	if n, ok := s.items[orderID]; ok {
-		return &n, nil
-	}
+func (s *stubNotices) CZ2ShipNotice(_ context.Context, orderID string) (cz2.ShipNotice, bool, error) {
+	n, ok := s.items[orderID]
 
-	return nil, nil
+	return n, ok, nil
 }
 
 func (s *stubNotices) DeleteCZ2ShipNotice(_ context.Context, orderID string) error {
@@ -376,15 +375,23 @@ func TestEnsureOrderShipmentMarkedSuccess(t *testing.T) {
 		template: json.RawMessage(markedTemplate),
 	}
 	notifier := &stubWarehouseNotifier{}
-	notices := newStubNotices()
-	uc := NewOrderShipmentEnsurer(msc, notifier, &stubCZ2Marking{state: markedOrder()}, notices)
-	uc.now = func() time.Time { return time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC) }
+	uc := NewOrderShipmentEnsurer(msc, notifier, &stubCZ2Marking{state: markedOrder()}, newStubNotices())
+	uc.now = func() time.Time { return time.Date(2026, time.December, 17, 10, 0, 0, 0, time.UTC) }
 
 	if err := uc.EnsureOrderShipment(context.Background(), "order-1", "19191", "751234"); err != nil {
 		t.Fatalf("EnsureOrderShipment: %v", err)
 	}
 
-	// Коды в шаблоне отгрузки.
+	assertTemplateTrackingCodes(t, msc.lastCreatePayload)
+	assertRetireGroups(t, msc)
+	assertCommentAndAttachMessage(t, msc, notifier)
+}
+
+// assertTemplateTrackingCodes — коды маркировки вставлены в строки шаблона
+// по товарам: икра — 1 код, соус — 2.
+func assertTemplateTrackingCodes(t *testing.T, payload json.RawMessage) {
+	t.Helper()
+
 	var doc struct {
 		Positions struct {
 			Rows []struct {
@@ -394,7 +401,7 @@ func TestEnsureOrderShipmentMarkedSuccess(t *testing.T) {
 			} `json:"rows"`
 		} `json:"positions"`
 	}
-	if err := json.Unmarshal(msc.lastCreatePayload, &doc); err != nil {
+	if err := json.Unmarshal(payload, &doc); err != nil {
 		t.Fatalf("разбор шаблона: %v", err)
 	}
 	if len(doc.Positions.Rows) != 2 {
@@ -406,9 +413,14 @@ func TestEnsureOrderShipmentMarkedSuccess(t *testing.T) {
 	if got := doc.Positions.Rows[1].TrackingCodes; len(got) != 2 {
 		t.Errorf("кодов соуса %d, want 2", len(got))
 	}
+}
 
-	// Выводы: по группе в порядке позиций заказа.
-	if want := []string{"SEAFOOD", "GROCERY"}; len(msc.retireGroups) != 2 || msc.retireGroups[0] != want[0] || msc.retireGroups[1] != want[1] {
+// assertRetireGroups — выводы из оборота по группам в порядке позиций заказа.
+func assertRetireGroups(t *testing.T, msc *stubShipmentClient) {
+	t.Helper()
+
+	want := []string{"SEAFOOD", "GROCERY"}
+	if len(msc.retireGroups) != len(want) || msc.retireGroups[0] != want[0] || msc.retireGroups[1] != want[1] {
 		t.Fatalf("группы выводов = %v, want %v", msc.retireGroups, want)
 	}
 	if got := msc.retirePositions["SEAFOOD"]; len(got) != 1 || got[0].Quantity != 1 || len(got[0].Codes) != 1 {
@@ -417,12 +429,17 @@ func TestEnsureOrderShipmentMarkedSuccess(t *testing.T) {
 	if got := msc.retirePositions["GROCERY"]; len(got) != 1 || got[0].Quantity != 2 || len(got[0].Codes) != 2 {
 		t.Errorf("позиции GROCERY = %+v", got)
 	}
+}
+
+// assertCommentAndAttachMessage — комментарий отгрузки и сообщение складу с
+// кнопками «Открыть отгрузку в МС» и «Прикрепил».
+func assertCommentAndAttachMessage(t *testing.T, msc *stubShipmentClient, notifier *stubWarehouseNotifier) {
+	t.Helper()
 
 	wantComment := "Вывод из ассортимента 00071 от 17.12.2026\nВывод из ассортимента 00072 от 17.12.2026"
 	if len(msc.descriptions) != 1 || msc.descriptions[0] != wantComment {
 		t.Fatalf("комментарий = %v, want %q", msc.descriptions, wantComment)
 	}
-
 	if len(notifier.sent) != 1 || notifier.sent[0] != "Прикрепить вывод из ассортимента к отгрузке 19191" {
 		t.Fatalf("сообщения = %v", notifier.sent)
 	}
@@ -480,7 +497,7 @@ func TestEnsureOrderShipmentExistingWithoutCodes(t *testing.T) {
 	}
 	notifier := &stubWarehouseNotifier{}
 	uc := NewOrderShipmentEnsurer(msc, notifier, &stubCZ2Marking{state: markedOrder()}, newStubNotices())
-	uc.now = func() time.Time { return time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC) }
+	uc.now = func() time.Time { return time.Date(2026, time.December, 17, 10, 0, 0, 0, time.UTC) }
 
 	if err := uc.EnsureOrderShipment(context.Background(), "order-1", "19191", "751234"); err != nil {
 		t.Fatalf("EnsureOrderShipment: %v", err)

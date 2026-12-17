@@ -431,6 +431,8 @@ func CIS(raw string) string {
 			gtin = f.Value
 		case "21":
 			serial = f.Value
+		default:
+			// хвост 91/92/93 для cis не нужен
 		}
 	}
 	if gtin == "" || serial == "" {

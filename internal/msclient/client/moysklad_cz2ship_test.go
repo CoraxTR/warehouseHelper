@@ -53,7 +53,7 @@ func TestAttachTrackingCodes(t *testing.T) {
 		t.Fatalf("AttachTrackingCodes(nil): %v", err)
 	}
 	if string(same) != string(tmpl) {
-		t.Errorf("шаблон изменён без кодов")
+		t.Error("шаблон изменён без кодов")
 	}
 
 	// Битая основа — ошибка, а не молчаливая отгрузка без кодов.

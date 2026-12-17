@@ -136,20 +136,22 @@ func (pg *PGClient) SaveCZ2ShipNotice(ctx context.Context, n cz2.ShipNotice) err
 	return nil
 }
 
-// CZ2ShipNotice — уведомление по заказу; nil, если его нет.
-func (pg *PGClient) CZ2ShipNotice(ctx context.Context, orderID string) (*cz2.ShipNotice, error) {
+// CZ2ShipNotice — уведомление «нет кодов ЧЗ» по заказу (окно с кнопкой
+// «Отгрузить повторно»). found=false — уведомления нет.
+func (pg *PGClient) CZ2ShipNotice(ctx context.Context, orderID string) (cz2.ShipNotice, bool, error) {
 	var n cz2.ShipNotice
 	err := pg.Pool.QueryRow(ctx, `SELECT order_id, order_name, refgo_number, chat_id, message_id
 		FROM cz2_ship_notices WHERE order_id = $1`, orderID).
 		Scan(&n.OrderID, &n.OrderName, &n.RefgoNumber, &n.ChatID, &n.MessageID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
 	if err != nil {
-		return nil, fmt.Errorf("query cz2 ship notice %s: %w", orderID, err)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return cz2.ShipNotice{}, false, nil
+		}
+
+		return cz2.ShipNotice{}, false, fmt.Errorf("query cz2 ship notice %q: %w", orderID, err)
 	}
 
-	return &n, nil
+	return n, true, nil
 }
 
 // DeleteCZ2ShipNotice — убрать уведомление по заказу (отгрузка получилась).

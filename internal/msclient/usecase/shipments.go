@@ -56,7 +56,7 @@ type CZ2Marking interface {
 // (таблица cz2_ship_notices). Реализуется *postgres.PGClient.
 type ShipNoticeRepo interface {
 	SaveCZ2ShipNotice(ctx context.Context, n cz2.ShipNotice) error
-	CZ2ShipNotice(ctx context.Context, orderID string) (*cz2.ShipNotice, error)
+	CZ2ShipNotice(ctx context.Context, orderID string) (notice cz2.ShipNotice, found bool, err error)
 	DeleteCZ2ShipNotice(ctx context.Context, orderID string) error
 }
 
@@ -157,32 +157,29 @@ func (uc *OrderShipmentEnsurer) ensureMarkedShipment(ctx context.Context, id, or
 // складу «посмотреть вывод по отгрузке»; кодов нет — проставляем их в
 // позиции и доделываем выводы, комментарий и сообщение складу.
 func (uc *OrderShipmentEnsurer) ensureExistingDemand(ctx context.Context, orderID, orderName string, demands []client.MSDemandMeta, oc cz2.OrderCodes, codes map[string][]string) error {
-	for _, d := range demands {
-		demandID := hrefUUID(d.Meta.HREF)
+	// Отгрузка заказа в нашем флоу одна (вторая — уже ручная правка), берём первую.
+	demandID := hrefUUID(demands[0].Meta.HREF)
 
-		positions, err := uc.client.FetchDemandPositions(ctx, demandID)
-		if err != nil {
-			return fmt.Errorf("позиции отгрузки %s: %w", demandID, err)
-		}
-
-		if demandHasCodes(positions) {
-			uc.notifyLookRetire(ctx, orderName, demandID)
-
-			return nil
-		}
-
-		for _, p := range positions {
-			if cs := codes[p.ProductID()]; len(cs) > 0 {
-				if err := uc.client.SetDemandPositionTrackingCodes(ctx, demandID, p.ID, cs); err != nil {
-					return fmt.Errorf("коды в отгрузку %s: %w", demandID, err)
-				}
-			}
-		}
-
-		return uc.finishMarkedShipment(ctx, orderID, orderName, demandID, oc)
+	positions, err := uc.client.FetchDemandPositions(ctx, demandID)
+	if err != nil {
+		return fmt.Errorf("позиции отгрузки %s: %w", demandID, err)
 	}
 
-	return nil
+	if demandHasCodes(positions) {
+		uc.notifyLookRetire(ctx, orderName, demandID)
+
+		return nil
+	}
+
+	for _, p := range positions {
+		if cs := codes[p.ProductID()]; len(cs) > 0 {
+			if err := uc.client.SetDemandPositionTrackingCodes(ctx, demandID, p.ID, cs); err != nil {
+				return fmt.Errorf("коды в отгрузку %s: %w", demandID, err)
+			}
+		}
+	}
+
+	return uc.finishMarkedShipment(ctx, orderID, orderName, demandID, oc)
 }
 
 // demandHasCodes — в отгрузке уже проставлены коды маркировки.
@@ -318,11 +315,11 @@ func hrefUUID(href string) string {
 // под сообщением кнопка «Отгрузить повторно». Одно уведомление на заказ: пока
 // оно висит в чате, повторные экспорты его не дублируют.
 func (uc *OrderShipmentEnsurer) notifyMissingCodes(ctx context.Context, orderID, orderName, refgoNumber string) error {
-	existing, err := uc.notices.CZ2ShipNotice(ctx, orderID)
+	_, found, err := uc.notices.CZ2ShipNotice(ctx, orderID)
 	if err != nil {
 		return err
 	}
-	if existing != nil {
+	if found {
 		return nil
 	}
 
@@ -373,8 +370,8 @@ func (uc *OrderShipmentEnsurer) notifyLookRetire(ctx context.Context, orderName,
 // dropNotice — убрать висевшее в чате уведомление «нет кодов» (отгрузка
 // получилась) вместе с сообщением.
 func (uc *OrderShipmentEnsurer) dropNotice(ctx context.Context, orderID string) error {
-	n, err := uc.notices.CZ2ShipNotice(ctx, orderID)
-	if err != nil || n == nil {
+	n, found, err := uc.notices.CZ2ShipNotice(ctx, orderID)
+	if err != nil || !found {
 		return err
 	}
 
@@ -390,11 +387,11 @@ func (uc *OrderShipmentEnsurer) dropNotice(ctx context.Context, orderID string) 
 func (uc *OrderShipmentEnsurer) HandleCZ2Retry(ctx context.Context, callbackQueryID string, chatID, messageID int64, orderID string) error {
 	uc.answerCallback(ctx, callbackQueryID)
 
-	n, err := uc.notices.CZ2ShipNotice(ctx, orderID)
+	n, found, err := uc.notices.CZ2ShipNotice(ctx, orderID)
 	if err != nil {
 		return err
 	}
-	if n == nil {
+	if !found {
 		// уведомление уже снято — сообщение устарело, убираем
 		uc.deleteMessage(ctx, chatID, messageID)
 

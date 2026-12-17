@@ -61,17 +61,20 @@ func AttachTrackingCodes(template json.RawMessage, codesByProduct map[string][]s
 	if err := json.Unmarshal(template, &doc); err != nil {
 		return nil, fmt.Errorf("разбор шаблона отгрузки: %w", err)
 	}
-	positions, _ := doc["positions"].(map[string]any)
-	rows, _ := positions["rows"].([]any)
+	positions, ok := doc["positions"].(map[string]any)
+	if !ok {
+		return template, nil
+	}
+	rows, ok := positions["rows"].([]any)
+	if !ok {
+		return template, nil
+	}
 	for _, r := range rows {
 		row, ok := r.(map[string]any)
 		if !ok {
 			continue
 		}
-		assortment, _ := row["assortment"].(map[string]any)
-		meta, _ := assortment["meta"].(map[string]any)
-		href, _ := meta["href"].(string)
-		codes := codesByProduct[hrefID(href)]
+		codes := codesByProduct[rowProductUUID(row)]
 		if len(codes) == 0 {
 			continue
 		}
@@ -88,6 +91,25 @@ func AttachTrackingCodes(template json.RawMessage, codesByProduct map[string][]s
 	}
 
 	return out, nil
+}
+
+// rowProductUUID — uuid товара строки шаблона (assortment.meta.href): пустая
+// строка, если структура строки неожиданная — тогда код в строку не ставим.
+func rowProductUUID(row map[string]any) string {
+	assortment, ok := row["assortment"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	meta, ok := assortment["meta"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	href, ok := meta["href"].(string)
+	if !ok {
+		return ""
+	}
+
+	return hrefID(href)
 }
 
 // FetchDemandPositions — позиции отгрузки с expand=assortment: id позиции,
