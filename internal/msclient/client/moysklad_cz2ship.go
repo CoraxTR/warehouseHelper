@@ -18,9 +18,25 @@ type MSDemandRef struct {
 	Name string `json:"name"`
 }
 
-// MSTrackingCode — код маркировки в позиции документа МС.
+// MSTrackingCode — код маркировки в позиции документа МС. type обязателен
+// при создании: без него МС отвечает 400 «поле 'type' не может быть пустым
+// или отсутствовать» (проверено на живой отгрузке 17.12.2026).
 type MSTrackingCode struct {
-	CIS string `json:"cis"`
+	CIS  string `json:"cis"`
+	Type string `json:"type,omitempty"`
+}
+
+// msTrackingCodeType — тип единичного КМ (без иерархии упаковок).
+const msTrackingCodeType = "trackingcode"
+
+// cisCodes — коды маркировки для тела запроса МС (cis + type).
+func cisCodes(codes []string) []MSTrackingCode {
+	tcs := make([]MSTrackingCode, 0, len(codes))
+	for _, c := range codes {
+		tcs = append(tcs, MSTrackingCode{CIS: c, Type: msTrackingCodeType})
+	}
+
+	return tcs
 }
 
 // MSDemandPosition — позиция отгрузки с кодами маркировки: по ней видно,
@@ -49,7 +65,7 @@ type RetirePosition struct {
 
 // AttachTrackingCodes вставляет коды маркировки в шаблон отгрузки
 // (PUT /entity/demand/new): в строке позиции, чей товар есть в codesByProduct
-// (uuid товара → cis-коды), появляется trackingCodes: [{cis}, ...]. Шаблон —
+// (uuid товара → cis-коды), появляется trackingCodes: [{cis, type}]. Шаблон —
 // сырой JSON МС, правим только positions.rows: полная Go-модель ломалась бы
 // на каждом новом поле, а нам нужна одна вставка.
 func AttachTrackingCodes(template json.RawMessage, codesByProduct map[string][]string) (json.RawMessage, error) {
@@ -78,11 +94,7 @@ func AttachTrackingCodes(template json.RawMessage, codesByProduct map[string][]s
 		if len(codes) == 0 {
 			continue
 		}
-		tcs := make([]map[string]string, 0, len(codes))
-		for _, c := range codes {
-			tcs = append(tcs, map[string]string{"cis": c})
-		}
-		row["trackingCodes"] = tcs
+		row["trackingCodes"] = cisCodes(codes)
 	}
 
 	out, err := json.Marshal(doc)
@@ -179,13 +191,9 @@ func (msac *MSAPIClient) SetDemandPositionTrackingCodes(parentctx context.Contex
 			return nil, err
 		}
 
-		tcs := make([]MSTrackingCode, 0, len(codes))
-		for _, c := range codes {
-			tcs = append(tcs, MSTrackingCode{CIS: c})
-		}
 		reqBody, err := json.Marshal(struct {
 			TrackingCodes []MSTrackingCode `json:"trackingCodes"`
-		}{TrackingCodes: tcs})
+		}{TrackingCodes: cisCodes(codes)})
 		if err != nil {
 			return nil, fmt.Errorf("failed to marshal demand position: %w", err)
 		}
@@ -304,10 +312,6 @@ func (msac *MSAPIClient) CreateRetireOrder(parentctx context.Context, trackingTy
 		Positions:       make([]retirePositionBody, 0, len(positions)),
 	}
 	for _, p := range positions {
-		tcs := make([]MSTrackingCode, 0, len(p.Codes))
-		for _, c := range p.Codes {
-			tcs = append(tcs, MSTrackingCode{CIS: c})
-		}
 		body.Positions = append(body.Positions, retirePositionBody{
 			Assortment: MSMetaRef{Meta: Meta{
 				Href:      msac.refHref("product", p.ProductID),
@@ -315,7 +319,7 @@ func (msac *MSAPIClient) CreateRetireOrder(parentctx context.Context, trackingTy
 				MediaType: MSApplicationJSON,
 			}},
 			Quantity:      p.Quantity,
-			TrackingCodes: tcs,
+			TrackingCodes: cisCodes(p.Codes),
 		})
 	}
 
