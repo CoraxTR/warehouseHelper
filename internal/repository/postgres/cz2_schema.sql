@@ -1,6 +1,7 @@
 -- «Честный знак 2.0»: заказы и отсканированные коды маркировки.
 -- Применить до первого запуска: psql -f cz2_schema.sql (или DataGrip).
 
+DROP TABLE IF EXISTS cz2_ship_notices;
 DROP TABLE IF EXISTS cz2_codes;
 DROP TABLE IF EXISTS cz2_orders;
 
@@ -25,3 +26,15 @@ CREATE INDEX cz2_codes_order_idx ON cz2_codes (order_id);
 
 -- Повторный скан того же кода в том же заказе не плодит дубль.
 CREATE UNIQUE INDEX cz2_codes_order_code_uniq ON cz2_codes (order_id, code);
+
+-- Уведомления «нет кодов ЧЗ» (отгрузки РефГо): одно на заказ, хранит имя и
+-- номер РефГо для повторной попытки и сообщение в чате, которое убираем,
+-- когда отгрузка получилась.
+CREATE TABLE cz2_ship_notices (
+    order_id     TEXT PRIMARY KEY,
+    order_name   TEXT NOT NULL,
+    refgo_number TEXT NOT NULL,
+    chat_id      BIGINT NOT NULL,
+    message_id   BIGINT NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);

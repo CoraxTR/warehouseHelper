@@ -417,3 +417,27 @@ func ParseOrderID(raw string) (string, bool) {
 
 	return strings.ToLower(m), true
 }
+
+// CIS возвращает код маркировки в «коротком» виде для МойСклада:
+// 01+GTIN+21+серийник, без хвоста 91/92/93. Именно такой формат МС принимает
+// в trackingCodes[].cis (37-значный с 93 → 412 «неверный формат кода
+// маркировки»). Пустая строка — если полей 01/21 нет.
+func CIS(raw string) string {
+	p := Analyze(raw)
+	var gtin, serial string
+	for _, f := range p.Fields {
+		switch f.AI {
+		case "01":
+			gtin = f.Value
+		case "21":
+			serial = f.Value
+		default:
+			// хвост 91/92/93 для cis не нужен
+		}
+	}
+	if gtin == "" || serial == "" {
+		return ""
+	}
+
+	return "01" + gtin + "21" + serial
+}

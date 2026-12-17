@@ -65,4 +65,7 @@ type Employee struct {
 type TGButton struct {
 	Text         string
 	CallbackData string
+	// URL — кнопка-ссылка (inline URL button); если задана, callback_data не
+	// отправляется.
+	URL string
 }

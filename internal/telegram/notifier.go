@@ -269,6 +269,19 @@ func (n *Notifier) SendWarehouseButton(ctx context.Context, text, buttonText, bu
 	return n.warehouseChatID, messageID, err
 }
 
+// SendWarehouseButtons — сообщение в чат склада с произвольной inline-
+// клавиатурой (URL- и callback-кнопки). Возвращает chat_id и message_id
+// отправленного сообщения. Без токена или chat_id склада — no-op (0, 0, nil).
+func (n *Notifier) SendWarehouseButtons(ctx context.Context, text string, rows [][]domain.TGButton) (chatID, messageID int64, err error) {
+	if n.botToken == "" || n.warehouseChatID == 0 {
+		return 0, 0, nil
+	}
+
+	messageID, err = n.SendToChat(ctx, n.warehouseChatID, text, rows)
+
+	return n.warehouseChatID, messageID, err
+}
+
 // NotifyWarehouseHTMLButton — письмо складу (HTML) с одной inline-кнопкой;
 // возвращает message_id: по нему письмо правится каждым пересчётом, чтобы в
 // чате жило ОДНО сообщение, а не пять копий (решение владельца 18.10.2026).
@@ -464,6 +477,10 @@ func inlineKeyboard(rows [][]domain.TGButton) [][]map[string]string {
 	for _, row := range rows {
 		buttons := make([]map[string]string, 0, len(row))
 		for _, b := range row {
+			if b.URL != "" {
+				buttons = append(buttons, map[string]string{fieldText: b.Text, "url": b.URL})
+				continue
+			}
 			buttons = append(buttons, map[string]string{fieldText: b.Text, fieldCallbackData: b.CallbackData})
 		}
 		keyboard = append(keyboard, buttons)

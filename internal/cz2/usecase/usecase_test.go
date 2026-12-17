@@ -50,6 +50,16 @@ type fakeRepo struct {
 	saved  int
 }
 
+func (f *fakeRepo) CZ2CodesByOrderUUID(_ context.Context, orderUUID string) ([]cz2.Code, error) {
+	for name, id := range f.orders {
+		if id == orderUUID {
+			return f.codes[name], nil
+		}
+	}
+
+	return nil, nil
+}
+
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{orders: map[string]string{}, codes: map[string][]cz2.Code{}}
 }
@@ -110,6 +120,66 @@ func TestMarkedOrder(t *testing.T) {
 	}
 	if p := order.Positions[1]; p.ProductID != "p-sous" || p.Qty != 2 || p.TrackingType != "GROCERY" {
 		t.Fatalf("позиция 1: %+v", p)
+	}
+}
+
+// MarkedOrderState — сверка кодов заказа: чего не хватает до комплекта.
+func TestMarkedOrderState(t *testing.T) {
+	const orderID = "09a4d492-f9f2-11f1-0a80-1ce5000ad28a"
+	fc := &fakeClient{
+		order: &client.MSOrder{ID: orderID, Name: "19191"},
+		positions: []client.MSPosition{
+			{Quantity: 1, Assortment: client.MSAssortment{Meta: posHREF("p-ikra"), Name: "Икра кеты", TrackingType: "SEAFOOD"}},
+			{Quantity: 2, Assortment: client.MSAssortment{Meta: posHREF("p-sous"), Name: "Соус", TrackingType: "GROCERY"}},
+		},
+	}
+	repo := newFakeRepo()
+	repo.orders["19191"] = orderID
+	repo.codes["19191"] = []cz2.Code{
+		{ProductID: "p-ikra", Code: "0104620018540563215KiSsk91EE1292sUFg="},
+		{ProductID: "p-sous", Code: "0100810020931822215U6gY2?N-mQUA93CMa0"},
+	}
+	uc := NewUseCase(fc, repo)
+
+	state, err := uc.MarkedOrderState(context.Background(), orderID)
+	if err != nil {
+		t.Fatalf("MarkedOrderState: %v", err)
+	}
+	if len(state.Order.Positions) != 2 || state.Complete() {
+		t.Fatalf("неполный комплект: Complete=%v, позиции=%+v", state.Complete(), state.Order.Positions)
+	}
+	if len(state.Missing) != 1 || state.Missing[0].ProductID != "p-sous" || state.Missing[0].Need != 2 || state.Missing[0].Have != 1 {
+		t.Fatalf("Missing = %+v, want соус 2/1", state.Missing)
+	}
+
+	repo.codes["19191"] = append(repo.codes["19191"], cz2.Code{ProductID: "p-sous", Code: "0100810020931822215TkkYiNbInt=o93XXSs"})
+	state, err = uc.MarkedOrderState(context.Background(), orderID)
+	if err != nil {
+		t.Fatalf("MarkedOrderState (полный): %v", err)
+	}
+	if !state.Complete() || len(state.Missing) != 0 {
+		t.Fatalf("Complete=%v Missing=%+v, want полный комплект", state.Complete(), state.Missing)
+	}
+}
+
+// Заказ без маркированных товаров: позиций нет, Complete истинно — отгрузка
+// идёт обычным путём.
+func TestMarkedOrderStateNoMarked(t *testing.T) {
+	const orderID = "11111111-2222-3333-4444-555555555555"
+	fc := &fakeClient{
+		order: &client.MSOrder{ID: orderID, Name: "05754"},
+		positions: []client.MSPosition{
+			{Quantity: 5, Assortment: client.MSAssortment{Meta: posHREF("p-bread"), Name: "Хлеб", TrackingType: "NOT_TRACKED"}},
+		},
+	}
+	uc := NewUseCase(fc, newFakeRepo())
+
+	state, err := uc.MarkedOrderState(context.Background(), orderID)
+	if err != nil {
+		t.Fatalf("MarkedOrderState: %v", err)
+	}
+	if len(state.Order.Positions) != 0 || !state.Complete() {
+		t.Fatalf("позиции=%+v Complete=%v, want пусто/true", state.Order.Positions, state.Complete())
 	}
 }
 

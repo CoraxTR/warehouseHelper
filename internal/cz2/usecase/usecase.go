@@ -36,6 +36,8 @@ type Repository interface {
 	SaveCZ2Codes(ctx context.Context, orderID, orderName string, codes []cz2.Code) (int, error)
 	// CZ2CodesByOrderName — сохранённые коды заказа по его номеру (name).
 	CZ2CodesByOrderName(ctx context.Context, orderName string) ([]cz2.Code, error)
+	// CZ2CodesByOrderUUID — коды заказа по uuid заказа МС (нужно отгрузке).
+	CZ2CodesByOrderUUID(ctx context.Context, orderUUID string) ([]cz2.Code, error)
 }
 
 // UseCase — сценарии модуля «Честный знак 2.0».
@@ -201,4 +203,42 @@ func (uc *UseCase) OrderCodes(ctx context.Context, orderName string) (string, []
 	}
 
 	return name, codes, nil
+}
+
+// MarkedOrderState — состояние маркировки заказа для отгрузки: маркированные
+// позиции из МС (сколько штук), отсканированные коды из базы и что не
+// добрано. Маркированных позиций нет — Order.Positions пуст, Complete
+// истинно, и отгрузка идёт обычным путём.
+func (uc *UseCase) MarkedOrderState(ctx context.Context, orderID string) (cz2.OrderCodes, error) {
+	order, err := uc.MarkedOrder(ctx, orderID)
+	if err != nil {
+		return cz2.OrderCodes{}, err
+	}
+	st := cz2.OrderCodes{Order: *order}
+	if len(order.Positions) == 0 {
+		return st, nil
+	}
+
+	codes, err := uc.repo.CZ2CodesByOrderUUID(ctx, order.ID)
+	if err != nil {
+		return cz2.OrderCodes{}, fmt.Errorf("коды заказа %s: %w", order.Name, err)
+	}
+	st.Codes = codes
+
+	have := make(map[string]int, len(order.Positions))
+	for _, c := range codes {
+		have[c.ProductID]++
+	}
+	for _, p := range order.Positions {
+		if n := have[p.ProductID]; n < p.Qty {
+			st.Missing = append(st.Missing, cz2.MissingPosition{
+				ProductID: p.ProductID,
+				Name:      p.Name,
+				Need:      p.Qty,
+				Have:      n,
+			})
+		}
+	}
+
+	return st, nil
 }

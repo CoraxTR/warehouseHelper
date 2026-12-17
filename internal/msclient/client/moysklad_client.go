@@ -1067,7 +1067,8 @@ func (msac *MSAPIClient) FetchDemandNewTemplate(parentctx context.Context, id st
 
 // CreateDemand — создание отгрузки (POST /entity/demand) из шаблона,
 // полученного через FetchDemandNewTemplate. Шаблон отправляется как есть.
-func (msac *MSAPIClient) CreateDemand(parentctx context.Context, template json.RawMessage) error {
+// Возвращает id и номер созданной отгрузки (для комментария и кнопки в МС).
+func (msac *MSAPIClient) CreateDemand(parentctx context.Context, template json.RawMessage) (*MSDemandRef, error) {
 	job := func(apiKey string) (any, error) {
 		ctx, cancel := context.WithTimeout(parentctx, 300*time.Second)
 		defer cancel()
@@ -1093,8 +1094,12 @@ func (msac *MSAPIClient) CreateDemand(parentctx context.Context, template json.R
 			return nil, msAPIError(resp.Status, body)
 		}
 
-		//nolint:nilnil // контракт: успешный ответ без тела
-		return nil, nil
+		var ref MSDemandRef
+		if err := json.Unmarshal(body, &ref); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal created demand: %w", err)
+		}
+
+		return &ref, nil
 	}
 
 	// БЕЗ повторов (NoRetry): POST создания отгрузки неидемпотентен. При 5xx или
@@ -1106,12 +1111,16 @@ func (msac *MSAPIClient) CreateDemand(parentctx context.Context, template json.R
 	select {
 	case res := <-resCh:
 		if res.Err != nil {
-			return fmt.Errorf("CreateDemand failed: %w", res.Err)
+			return nil, fmt.Errorf("CreateDemand failed: %w", res.Err)
+		}
+		ref, ok := res.Value.(*MSDemandRef)
+		if !ok {
+			return nil, errors.New("CreateDemand failed: unexpected value type")
 		}
 
-		return nil
+		return ref, nil
 	case <-parentctx.Done():
-		return parentctx.Err()
+		return nil, parentctx.Err()
 	}
 }
 

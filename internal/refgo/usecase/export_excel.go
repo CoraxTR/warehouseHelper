@@ -24,9 +24,11 @@ type OrdersShipper interface {
 }
 
 // OrdersShipmentEnsurer — гарант наличия корректной отгрузки у заказа.
-// Реализуется OrderShipmentEnsurer (модуль msclient).
+// Реализуется OrderShipmentEnsurer (модуль msclient). name и refgoNumber —
+// номер заказа МС и номер РефГо: нужны для сообщений складу о маркировке
+// («Честный знак 2.0»).
 type OrdersShipmentEnsurer interface {
-	EnsureOrderShipment(ctx context.Context, id string) error
+	EnsureOrderShipment(ctx context.Context, id, name, refgoNumber string) error
 }
 
 // OrdersProvider — источник заказов для экспорта. Реализуется OrdersUseCase (модуль msclient).
@@ -144,7 +146,7 @@ func (uc *ExportToExcelUseCase) processOrdersShipments(ctx context.Context, orde
 				return
 			}
 
-			err = uc.shipmentEnsurer.EnsureOrderShipment(ctx, order.GetID())
+			err = uc.shipmentEnsurer.EnsureOrderShipment(ctx, order.GetID(), order.GetName(), order.GetRefGoNumber())
 			if err != nil {
 				slog.Error(fmt.Sprintf("Error ensuring order shipment: %s", err))
 			}

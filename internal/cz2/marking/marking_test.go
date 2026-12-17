@@ -180,3 +180,21 @@ func TestFixLayoutKeepsCodePunctuation(t *testing.T) {
 		t.Fatalf("FixLayout(%q) = %q (%v), ждали %q", in, out, changed, want)
 	}
 }
+
+// CIS — код для МойСклада: 01+GTIN+21+серийник (без хвоста 91/92/93).
+func TestCIS(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want string
+	}{
+		{"0104620018540563215KiSsk91EE1292sUFgmeNXEW7Ti7JoRh8CawWVK5lo96yV6HvYYxZjJyg=", "0104620018540563215KiSsk"},
+		{"0100810020931822215U6gY2?N-mQUA93CMa0", "0100810020931822215U6gY2?N-mQUA"},
+		{"]d20100810020931822215U6gY2?N-mQUA\x1d93CMa0", "0100810020931822215U6gY2?N-mQUA"},
+		{"мусор", ""},
+	}
+	for _, tt := range tests {
+		if got := CIS(tt.raw); got != tt.want {
+			t.Errorf("CIS(%q) = %q, want %q", tt.raw, got, tt.want)
+		}
+	}
+}
