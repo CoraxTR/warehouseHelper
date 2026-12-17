@@ -14,6 +14,7 @@ package marking
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -56,9 +57,9 @@ type ParseResult struct {
 
 // StripAIM снимает AIM-префикс символогии (]d2, ]Q3, ]C1 …) и хвостовые
 // переводы строк, которые добавляют сканеры.
-func StripAIM(s string) (string, string) {
+func StripAIM(s string) (data, aim string) {
 	s = strings.TrimRight(s, "\r\n")
-	aim := ""
+	aim = ""
 	if len(s) >= 3 && s[0] == ']' {
 		if (s[1] >= 'a' && s[1] <= 'z' || s[1] >= 'A' && s[1] <= 'Z') && s[2] >= '0' && s[2] <= '9' {
 			aim = s[:3]
@@ -97,8 +98,7 @@ func Analyze(raw string) ParseResult {
 		s = s[:17] + s[18:]
 	}
 
-	parts := strings.Split(s, string(GS))
-	for _, p := range parts {
+	for p := range strings.SplitSeq(s, string(GS)) {
 		if p == "" {
 			continue
 		}
@@ -196,7 +196,7 @@ func allDigits(s string) bool {
 		}
 	}
 
-	return len(s) > 0
+	return s != ""
 }
 
 // GSSymbolString возвращает строку с GS-разделителями, из которой строится
@@ -231,7 +231,7 @@ func SymbolContent(raw string) (content string, gs1, rebuilt bool) {
 func EncodePNG(raw string) ([]byte, error) {
 	content, _, _ := SymbolContent(raw)
 	if content == "" {
-		return nil, fmt.Errorf("пустая строка кода")
+		return nil, errors.New("пустая строка кода")
 	}
 	// boombuler понимает FNC1 (232) в байтах строки; gozxing-энкодер FNC1 не умеет.
 	code, err := datamatrix.Encode(content)
@@ -245,15 +245,15 @@ func EncodePNG(raw string) ([]byte, error) {
 		image.Rect(0, 0, (modW+2*quietPx)*scalePx, (modH+2*quietPx)*scalePx),
 		color.Palette{color.White, color.Black},
 	)
-	for y := 0; y < modH; y++ {
-		for x := 0; x < modW; x++ {
+	for y := range modH {
+		for x := range modW {
 			r, g, b, _ := code.At(x, y).RGBA()
 			idx := uint8(0)
 			if r+g+b < 3*0x4000 {
 				idx = 1
 			}
-			for dy := 0; dy < scalePx; dy++ {
-				for dx := 0; dx < scalePx; dx++ {
+			for dy := range scalePx {
+				for dx := range scalePx {
 					img.SetColorIndex((x+quietPx)*scalePx+dx, (y+quietPx)*scalePx+dy, idx)
 				}
 			}

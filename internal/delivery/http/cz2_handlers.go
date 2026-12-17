@@ -125,7 +125,7 @@ func (h *Handler) CZ2Save(w http.ResponseWriter, r *http.Request) {
 	}
 
 	codes := make([]cz2.Code, 0, rows)
-	for i := 0; i < rows; i++ {
+	for i := range rows {
 		codes = append(codes, cz2.Code{
 			ProductID:   r.FormValue(fmt.Sprintf("pid_%d", i)),
 			ProductName: r.FormValue(fmt.Sprintf("pname_%d", i)),
@@ -178,7 +178,7 @@ func (h *Handler) CZ2View(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			card.Error = "Символ не собран: " + err.Error()
 		} else {
-			card.DataURI = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))
+			card.DataURI = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(png)) //nolint:gosec // data-URI из PNG нашего энкодера
 		}
 		cards = append(cards, card)
 	}
@@ -220,7 +220,7 @@ func (h *Handler) renderCZ2OrderPage(w http.ResponseWriter, r *http.Request, raw
 
 	data := Cz2OrderPageData{Order: *order, Rows: rows, Values: values, Error: errMsg}
 	if err := cz2OrderTmpl.Execute(w, data); err != nil {
-		slog.Info(fmt.Sprintf("cz2: render order %q: %v", order.Name, err))
+		slog.Info(fmt.Sprintf("cz2: render order page: %v", err))
 	}
 }
 
@@ -238,7 +238,7 @@ func (h *Handler) renderCZ2View(w http.ResponseWriter, data Cz2ViewPageData) {
 
 func (h *Handler) renderCZ2Codes(w http.ResponseWriter, data Cz2CodesPageData) {
 	if err := cz2CodesTmpl.Execute(w, data); err != nil {
-		slog.Info(fmt.Sprintf("cz2: render codes %q: %v", data.OrderName, err))
+		slog.Info(fmt.Sprintf("cz2: render codes page: %v", err))
 	}
 }
 

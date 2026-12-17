@@ -40,7 +40,7 @@ func TestSymbolContentGS1(t *testing.T) {
 	if !gs1 || !rebuilt {
 		t.Fatalf("gs1=%v rebuilt=%v, ждали true/true (GS достроены по AI)", gs1, rebuilt)
 	}
-	if len(content) == 0 || content[0] != FNC1 {
+	if content == "" || content[0] != FNC1 {
 		t.Fatalf("символ должен начинаться с ведущего FNC1 (232), начало: % X", content[:min(3, len(content))])
 	}
 	// Внутренний разделитель — обычный GS в данных, а не FNC1: иначе приложение
