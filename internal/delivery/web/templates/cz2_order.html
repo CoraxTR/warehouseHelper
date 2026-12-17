@@ -82,9 +82,17 @@
             var enHi = "~!@#$%^&*()_+QWERTYUIOP{}|ASDFGHJKL:\"ZXCVBNM<>?";
             var ruHi = "Ё!\"№;%:?*()_+ЙЦУКЕНГШЩЗХЪ/ФЫВАПРОЛДЖЭЯЧСМИТЬБЮ,";
             var map = {};
+            // Символы вне набора GS1 (@ ^ $ # и т.п.) не подставляем: в коде
+            // маркировки касса их отвергает, а на русской клавиатуре те же
+            // клавиши дают допустимые знаки (: " ; ...).
+            function badTarget(t) {
+                return " #$@[\\]^`{|}~".indexOf(t) >= 0;
+            }
             function put(ru, en) {
                 for (var i = 0; i < ru.length && i < en.length; i++) {
-                    map[ru.charAt(i)] = en.charAt(i);
+                    if (!badTarget(en.charAt(i))) {
+                        map[ru.charAt(i)] = en.charAt(i);
+                    }
                 }
             }
             put(ruLo, enLo);

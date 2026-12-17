@@ -126,3 +126,57 @@ func TestParseOrderID(t *testing.T) {
 		}
 	}
 }
+
+// Икринный КМ (живой, касса 17.12.2026): серийник 6 знаков, хвост 91+92;
+// GS сканер не передал — достраиваем оба разделителя.
+func TestKaviarShortSerial(t *testing.T) {
+	const raw = "0104620018540563215KiSsk91EE1292sUFgmeNXEW7Ti7JoRh8CawWVK5lo96yV6HvYYxZjJyg="
+	r := Analyze(raw)
+	if !r.OK {
+		t.Fatalf("OK=false, поля: %+v", r.Fields)
+	}
+	wantAI := []string{"01", "21", "91", "92"}
+	if len(r.Fields) != len(wantAI) {
+		t.Fatalf("полей %d, ждали %d: %+v", len(r.Fields), len(wantAI), r.Fields)
+	}
+	for i, ai := range wantAI {
+		if r.Fields[i].AI != ai {
+			t.Fatalf("поле %d: AI %q, ждали %q (%+v)", i, r.Fields[i].AI, ai, r.Fields)
+		}
+	}
+	if r.Fields[1].Value != "5KiSsk" {
+		t.Fatalf("серийник %q, ждали 5KiSsk", r.Fields[1].Value)
+	}
+	want := "0104620018540563215KiSsk" + string(GS) + "91EE12" + string(GS) +
+		"92sUFgmeNXEW7Ti7JoRh8CawWVK5lo96yV6HvYYxZjJyg="
+	content, gs1, rebuilt := SymbolContent(raw)
+	if !gs1 || !rebuilt {
+		t.Fatalf("gs1=%v rebuilt=%v, ждали true/true", gs1, rebuilt)
+	}
+	if content != string([]byte{FNC1})+want {
+		t.Fatalf("символ %q, ждали FNC1+%q", content, want)
+	}
+}
+
+// '@' и '^' вне набора GS1: касса МойСклад отвечает на них «Недопустимые
+// символы» — такой код не принимаем.
+func TestBadCharsRejected(t *testing.T) {
+	r := Analyze("0100810020931822215Di4m@R^h'gpH\x1d93JKTS")
+	if r.OK {
+		t.Fatal("OK=true, ждали false: в коде недопустимые символы")
+	}
+	if r.BadChars != "@^" {
+		t.Fatalf("BadChars=%q, ждали %q", r.BadChars, "@^")
+	}
+}
+
+// Раскладка: буквы переводятся, а символы вне набора GS1 не создаются
+// ('"' и ':' остаются собой, а не превращаются в '@' и '^').
+func TestFixLayoutKeepsCodePunctuation(t *testing.T) {
+	in := "01Г0810020931822215Di4m\"R:h'gpH"
+	out, changed := FixLayout(in)
+	want := "01U0810020931822215Di4m\"R:h'gpH"
+	if !changed || out != want {
+		t.Fatalf("FixLayout(%q) = %q (%v), ждали %q", in, out, changed, want)
+	}
+}
