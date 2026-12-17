@@ -54,7 +54,7 @@
                         <td>
                             <input type="hidden" name="pid_{{$i}}" value="{{$r.ProductID}}">
                             <input type="hidden" name="pname_{{$i}}" value="{{$r.ProductName}}">
-                            <input class="cz2-code" type="text" name="code_{{$i}}" value="{{index $.Values $i}}" autocomplete="off" spellcheck="false">
+                            <input class="cz2-code" type="text" name="code_{{$i}}" value="{{index $.Values $i}}" autocomplete="off" spellcheck="false"{{if eq $i 0}} autofocus{{end}}>
                         </td>
                     </tr>
                     {{end}}
@@ -115,6 +115,19 @@
             }
 
             var inputs = codes();
+            // Курсор сразу в первое поле штрих-кода (первое пустое, если часть
+            // уже отсканирована после возврата с ошибкой).
+            if (inputs.length) {
+                var firstEmpty = inputs[0];
+                for (var k = 0; k < inputs.length; k++) {
+                    if (!inputs[k].value) {
+                        firstEmpty = inputs[k];
+                        break;
+                    }
+                }
+                firstEmpty.focus();
+                firstEmpty.select();
+            }
             for (var i = 0; i < inputs.length; i++) {
                 inputs[i].addEventListener('input', function () {
                     var fixed = fixLayout(this.value);

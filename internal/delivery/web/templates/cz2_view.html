@@ -33,6 +33,7 @@
 
     <div class="scan-block">
         <div class="constraint hint">Введите номер заказа — как он называется в МойСкладе (поле name, например 19191). Покажем коды маркировки этого заказа с подписями товаров.</div>
+        {{if .Saved}}<div class="banner ok">Коды сохранены: {{.Saved}}. Введи номер заказа, чтобы посмотреть знаки для печати.</div>{{end}}
         {{if .Error}}<div class="error">{{.Error}}</div>{{end}}
         <form method="get" action="/cz2/view" id="cz2-view-form">
             <input id="number-input" type="text" name="number" value="{{.Number}}" autocomplete="off" autofocus placeholder="Номер заказа…">

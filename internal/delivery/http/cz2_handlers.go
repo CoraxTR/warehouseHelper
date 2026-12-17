@@ -7,7 +7,6 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -69,6 +68,7 @@ type Cz2OrderPageData struct {
 type Cz2ViewPageData struct {
 	Number string
 	Error  string
+	Saved  int // сколько кодов только что сохранено (после «Завести»)
 }
 
 // Cz2Card — код маркировки для «Просмотреть»: DataMatrix + подпись товара.
@@ -210,9 +210,9 @@ func (h *Handler) CZ2Save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r,
-		"/cz2/view?number="+url.QueryEscape(orderName)+"&saved="+strconv.Itoa(saved),
-		http.StatusSeeOther)
+	// После сохранения — на страницу поиска заказа (не на знаки): оператор
+	// видит, что коды сохранены, и вводит номер следующего заказа.
+	http.Redirect(w, r, "/cz2/view?saved="+strconv.Itoa(saved), http.StatusSeeOther)
 }
 
 // CZ2View — «Просмотреть»: без параметра — форма номера заказа, с параметром
@@ -225,8 +225,9 @@ func (h *Handler) CZ2View(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	number := strings.TrimSpace(r.URL.Query().Get("number"))
+	saved, _ := strconv.Atoi(r.URL.Query().Get("saved"))
 	if number == "" {
-		h.renderCZ2View(w, Cz2ViewPageData{})
+		h.renderCZ2View(w, Cz2ViewPageData{Saved: saved})
 		return
 	}
 	name, codes, err := h.cz2UC.OrderCodes(r.Context(), number)
@@ -247,7 +248,6 @@ func (h *Handler) CZ2View(w http.ResponseWriter, r *http.Request) {
 		cards = append(cards, card)
 	}
 
-	saved, _ := strconv.Atoi(r.URL.Query().Get("saved"))
 	h.renderCZ2Codes(w, Cz2CodesPageData{OrderName: name, Cards: cards, Saved: saved})
 }
 
