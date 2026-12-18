@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -370,5 +371,60 @@ func collabError(w http.ResponseWriter, err error) {
 	default:
 		slog.Info("collab: ошибка комнаты", "err", err)
 		http.Error(w, "Ошибка совместной приёмки", http.StatusInternalServerError)
+	}
+}
+
+// ReceiveGuestScans — GET /ms/receive/guest-scans?id=<комната>: строки гостей
+// (как их прислали гости) для показа хосту ДО сохранения. Нужно, чтобы хост
+// видел гостевые партии с датами и мог убрать/поправить строку: раньше
+// гостевые строки доклеивались только внутри сохранения, и при ошибке
+// валидации (даты вложений ≠ коробке) хост оставался в тупике.
+func (h *Handler) ReceiveGuestScans(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		http.Error(w, "не указана совместная приёмка", http.StatusBadRequest)
+
+		return
+	}
+
+	room, err := h.collabUC.State(id)
+	if err != nil {
+		collabError(w, err)
+
+		return
+	}
+
+	if !roomHost(r, room) && !hasHostCookie(r, id) {
+		http.Error(w, "строки гостей видит только хост приёмки", http.StatusForbidden)
+
+		return
+	}
+
+	rows, err := h.collabUC.GuestScans(id)
+	if err != nil {
+		collabError(w, err)
+
+		return
+	}
+
+	out := make([]receiveSaveScan, 0, len(rows))
+
+	for _, raw := range rows {
+		var scan receiveSaveScan
+		if err := json.Unmarshal(raw, &scan); err != nil {
+			http.Error(w, "строка гостя не разобрана", http.StatusInternalServerError)
+
+			return
+		}
+
+		out = append(out, scan)
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+
+	if err := json.NewEncoder(w).Encode(struct {
+		Scans []receiveSaveScan `json:"scans"`
+	}{Scans: out}); err != nil {
+		slog.Info(fmt.Sprintf("receive guest scans encode: %v", err))
 	}
 }

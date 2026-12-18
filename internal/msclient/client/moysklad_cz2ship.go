@@ -361,7 +361,7 @@ func (msac *MSAPIClient) CreateRetireOrder(parentctx context.Context, trackingTy
 		return created.Name, nil
 	}
 
-	resCh := msac.workerpool.SubmitOtherNoRetry(job)
+	resCh := msac.workerpool.SubmitWarehouseNoRetry(job)
 	select {
 	case res := <-resCh:
 		if res.Err != nil {

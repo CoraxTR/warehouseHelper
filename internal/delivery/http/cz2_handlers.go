@@ -30,6 +30,7 @@ var (
 type Cz2AddPageData struct {
 	Order string // что ввёл оператор (чтобы не набирать заново при ошибке)
 	Error string
+	Saved int // сколько кодов только что сохранено (после «Сохранить»)
 }
 
 // Cz2PickRow — строка списка выбора заказа по номеру (name).
@@ -113,7 +114,8 @@ func (h *Handler) CZ2Add(w http.ResponseWriter, r *http.Request) {
 	}
 	raw := strings.TrimSpace(r.URL.Query().Get("order"))
 	if raw == "" {
-		h.renderCZ2Add(w, Cz2AddPageData{})
+		saved, _ := strconv.Atoi(r.URL.Query().Get("saved"))
+		h.renderCZ2Add(w, Cz2AddPageData{Saved: saved})
 
 		return
 	}
@@ -212,7 +214,7 @@ func (h *Handler) CZ2Save(w http.ResponseWriter, r *http.Request) {
 
 	// После сохранения — на страницу поиска заказа (не на знаки): оператор
 	// видит, что коды сохранены, и вводит номер следующего заказа.
-	http.Redirect(w, r, "/cz2/view?saved="+strconv.Itoa(saved), http.StatusSeeOther)
+	http.Redirect(w, r, "/cz2/add?saved="+strconv.Itoa(saved), http.StatusSeeOther)
 }
 
 // CZ2View — «Просмотреть»: без параметра — форма номера заказа, с параметром
