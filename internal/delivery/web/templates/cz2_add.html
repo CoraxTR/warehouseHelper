@@ -33,6 +33,7 @@
 
     <div class="scan-block">
         <div class="constraint hint">Отсканируйте ссылку на заказ из МойСклада — вида <b>https://mskld.ru/ent/customerorder/&lt;uuid&gt;</b> — или введите номер заказа (например, 19191) и нажмите Enter (или кнопку). Если включена русская раскладка, буквы переведутся в латиницу сами. Номер повторяется год от года — по номеру покажем список найденных заказов, нужный выберешь сам (как в подборе).</div>
+        {{if .Saved}}<div class="banner ok">Коды сохранены: {{.Saved}}. Введи ссылку или номер следующего заказа.</div>{{end}}
         {{if .Error}}<div class="error">{{.Error}}</div>{{end}}
         <form method="get" action="/cz2/add" id="cz2-add-form">
             <input id="order-input" type="text" name="order" value="{{.Order}}" autocomplete="off" autofocus placeholder="Ссылка на заказ, uuid или номер…">
