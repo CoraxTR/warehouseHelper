@@ -516,6 +516,7 @@ html.day .mark--done { color: #1A7F37; }
 
                 var picked = r.tr.querySelector('.picked');
                 if (picked) { picked.textContent = rowPickedText(r); }
+                updateUndo(r);
 
                 recalcWeights();
                 checkMergeGroups();
@@ -529,6 +530,47 @@ html.day .mark--done { color: #1A7F37; }
                 } else {
                     input.focus();
                 }
+            }
+
+            // ---- Убрать последний отсканированный штрих-код ----
+            // Оператор увидел комментарий («клиент хочет поменьше») — убрал
+            // скан и сканирует другой кусок, не обновляя страницу и не
+            // отправляя подбор в МС.
+            function undoScan(r) {
+                if (!r.records.length) { return; }
+                r.records.pop();
+                r.done = false;
+                r.tr.className = r.tr.className.replace(/\s*row-done/g, '');
+                var input = r.tr.querySelector('.scan-input');
+                if (input) { input.disabled = false; }
+                var picked = r.tr.querySelector('.picked');
+                if (picked) { picked.textContent = rowPickedText(r); }
+                updateUndo(r);
+                recalcWeights();
+                checkMergeGroups();
+                if (input) { input.focus(); }
+            }
+
+            // updateUndo — кнопка «✕ убрать скан» в ячейке действия, пока в
+            // строке есть отсканированные записи.
+            function updateUndo(r) {
+                var cell = r.tr.querySelector('.cell-action');
+                if (!cell) { return; }
+                var slot = cell.querySelector('.undo-slot');
+                if (!slot) {
+                    slot = document.createElement('span');
+                    slot.className = 'undo-slot';
+                    cell.appendChild(slot);
+                }
+                while (slot.firstChild) { slot.removeChild(slot.firstChild); }
+                if (!r.records.length) { return; }
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'small btn-secondary undo-btn';
+                btn.textContent = '✕ убрать скан';
+                btn.title = 'Убрать последний отсканированный штрих-код из строки';
+                btn.onclick = function () { undoScan(r); };
+                slot.appendChild(btn);
             }
 
             function markDone(r) {
