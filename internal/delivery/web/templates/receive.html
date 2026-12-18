@@ -2200,12 +2200,44 @@ html.day tr.rep-crit td { background: #FDECEC; }
                     return;
                 }
                 collabSendGuard(false);
-                alert('Ошибка сохранения:\n' + xhr.responseText + rejectHint());
+                // Ошибка сохранения: строки гостей хосту до сих пор не видны
+                // (они доклеиваются только внутри сохранения) — подтягиваем их
+                // в таблицу, чтобы хост убрал/поправил строку и сохранил снова.
+                pullGuestScans(scans, xhr.responseText);
                 // 409 — не все гости готовы: страница устарела, перечитываем
                 // состав комнаты и показываем, кого ждём.
                 if (ROOM_ID) { collabPoll(); }
             };
             xhr.send(payload);
+        }
+
+        // pullGuestScans — после ошибки сохранения подтягивает строки гостей из
+        // комнаты в таблицу (вместе со своими, через restoreRows): хост видит
+        // гостевые партии с датами, может убрать/поправить строку и сохранить
+        // снова — вместо тупика «гость уже не правит, хост не сохраняет».
+        function pullGuestScans(ownScans, errText) {
+            if (!ROOM_ID) {
+                alert('Ошибка сохранения:\n' + errText);
+                return;
+            }
+            var xhr = new XMLHttpRequest();
+            xhr.open('GET', '/ms/receive/guest-scans?id=' + encodeURIComponent(ROOM_ID), true);
+            xhr.onreadystatechange = function () {
+                if (xhr.readyState !== 4) { return; }
+                var guest = [];
+                if (xhr.status === 200) {
+                    try { guest = JSON.parse(xhr.responseText).scans || []; } catch (e) { guest = []; }
+                }
+                if (!guest.length) {
+                    alert('Ошибка сохранения:\n' + errText + rejectHint());
+                    return;
+                }
+                draftScans = ownScans.concat(guest);
+                restoreRows();
+                alert('Ошибка сохранения:\n' + errText +
+                    '\n\nСтроки гостей добавлены в таблицу — поправьте их или уберите лишние и сохраните снова.');
+            };
+            xhr.send();
         }
 
         // rejectHint — что делать хосту, если приёмка не сходится (чаще всего виновата
@@ -2408,6 +2440,20 @@ html.day tr.rep-crit td { background: #FDECEC; }
             return m;
         }
 
+        // partyForDates — карточка партии с этими датами (или новая): при
+        // восстановлении черновика строки раскладываются по партиям согласно
+        // датам — партии видны с датами, и collectAll не ругается на пустые.
+        function partyForDates(pd, bb) {
+            var i, it;
+            for (i = 0; i < items.length; i++) {
+                it = items[i];
+                if (it.kind === 'party' && it.pd === pd && it.bb === bb) { return it; }
+            }
+            var b = {kind: 'party', id: ++partySeq, pd: pd || '', bb: bb || '', rows: [], boxes: []};
+            items.push(b);
+            return b;
+        }
+
         // restoreRows — раскладывает сканы черновика обратно в партию: россыпь —
         // строками, коробки — карточками с вложениями.
         function restoreRows() {
@@ -2418,19 +2464,22 @@ html.day tr.rep-crit td { background: #FDECEC; }
             openBoxRef = null;
             boxMode = false;
 
-            // Партия — той же формы, что у живой страницы (addParty): collectAll
-            // ходит по items и берёт только карточки с kind === 'party'.
-            var party = addParty();
-            activeParty = party;
-
+            // Партии восстанавливаем по датам: у гостевых строк дат партии нет
+            // (гость свои даты партии не передаёт), а без них строки висели без
+            // дат и не сохранялись. Даты берём из ручных полей строки, иначе из
+            // кода скана.
             for (i = 0; i < draftScans.length; i++) {
                 e = draftScans[i];
                 isBox = !!(e.children && e.children.length);
                 scan = isBox ? resolveBoxScan(e.raw) : resolveScan(e.raw);
                 if (!scan) { scan = {raw: e.raw}; }
 
+                var em = manualOfScan(e);
+                var party = partyForDates(em.produced_on || scan.produced_on || '',
+                    em.best_before || scan.best_before || '');
+
                 if (isBox) {
-                    box = {scan: scan, manual: manualOfScan(e), children: []};
+                    box = {scan: scan, manual: em, children: []};
                     for (j = 0; j < e.children.length; j++) {
                         c = e.children[j];
                         cs = resolveScan(c.raw);
@@ -2441,8 +2490,10 @@ html.day tr.rep-crit td { background: #FDECEC; }
                     continue;
                 }
 
-                party.rows.push({scan: scan, manual: manualOfScan(e)});
+                party.rows.push({scan: scan, manual: em});
             }
+            if (!items.length) { addParty(); }
+            activeParty = items[items.length - 1] || null;
 
             render();
             scanInput.disabled = false;
