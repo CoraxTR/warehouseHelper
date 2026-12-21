@@ -4,7 +4,10 @@
 // с подписью товара.
 package cz2
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 var (
 	// ErrBadOrderLink — во вводе нет uuid заказа.
@@ -51,6 +54,33 @@ type Code struct {
 	ProductID   string
 	ProductName string
 	Code        string
+}
+
+// SavedOrder — заказ, заведённый в базе модуля: uuid МС, номер и когда завели.
+// Ключ — uuid: номер (name) в МС год от года повторяется, поэтому заказ 2026
+// года «1» и заказ 2027 года «1» — разные строки.
+type SavedOrder struct {
+	ID      string // uuid заказа МС
+	Name    string // номер заказа (name в МС)
+	Created time.Time
+}
+
+// OrderCodesView — что показывает «Просмотреть» по номеру: открытый заказ (из
+// всех с этим номером — последний заведённый), его коды и сколько ещё заказов
+// в базе носят тот же номер (0 — номер в базе один).
+type OrderCodesView struct {
+	Order  SavedOrder
+	Codes  []Code
+	Others int
+}
+
+// StoredOrder — заказ, найденный в базе по номеру, вместе с его кодами:
+// Total — сколько всего заказов в базе носят тот же номер (1 — номер один,
+// 0 — заказа с таким номером нет).
+type StoredOrder struct {
+	Order SavedOrder
+	Codes []Code
+	Total int
 }
 
 // MissingPosition — маркированный товар заказа, на который не хватает

@@ -373,6 +373,11 @@ func TestEnsureOrderShipmentMarkedSuccess(t *testing.T) {
 	msc := &stubShipmentClient{
 		state:    &client.MSOrderShipmentState{Name: "19191", Sum: 100},
 		template: json.RawMessage(markedTemplate),
+		// Позиции только что созданной отгрузки: из них берём НДС для вывода.
+		demandPositions: []client.MSDemandPosition{
+			demandPos("pos-1", "p-ikra", 1, 50000, 10, true),
+			demandPos("pos-2", "p-sous", 2, 12000, 22, true),
+		},
 	}
 	notifier := &stubWarehouseNotifier{}
 	uc := NewOrderShipmentEnsurer(msc, notifier, &stubCZ2Marking{state: markedOrder()}, newStubNotices())
@@ -423,11 +428,11 @@ func assertRetireGroups(t *testing.T, msc *stubShipmentClient) {
 	if len(msc.retireGroups) != len(want) || msc.retireGroups[0] != want[0] || msc.retireGroups[1] != want[1] {
 		t.Fatalf("группы выводов = %v, want %v", msc.retireGroups, want)
 	}
-	if got := msc.retirePositions["SEAFOOD"]; len(got) != 1 || got[0].Quantity != 1 || len(got[0].Codes) != 1 {
-		t.Errorf("позиции SEAFOOD = %+v", got)
+	if got := msc.retirePositions["SEAFOOD"]; len(got) != 1 || got[0].Quantity != 1 || len(got[0].Codes) != 1 || got[0].Price != 50000 || got[0].Vat != 10 || !got[0].VatEnabled {
+		t.Errorf("позиции SEAFOOD = %+v, want цена 50000 и НДС 10", got)
 	}
-	if got := msc.retirePositions["GROCERY"]; len(got) != 1 || got[0].Quantity != 2 || len(got[0].Codes) != 2 {
-		t.Errorf("позиции GROCERY = %+v", got)
+	if got := msc.retirePositions["GROCERY"]; len(got) != 1 || got[0].Quantity != 2 || len(got[0].Codes) != 2 || got[0].Price != 12000 || got[0].Vat != 22 || !got[0].VatEnabled {
+		t.Errorf("позиции GROCERY = %+v, want цена 12000 и НДС 22", got)
 	}
 }
 
@@ -491,8 +496,8 @@ func TestEnsureOrderShipmentExistingWithoutCodes(t *testing.T) {
 			Demands:    []client.MSDemandMeta{{Meta: client.MSMeta{HREF: "https://api.moysklad.ru/api/remap/1.2/entity/demand/demand-7"}}},
 		},
 		demandPositions: []client.MSDemandPosition{
-			demandPos("pos-1", "p-ikra", 1),
-			demandPos("pos-2", "p-sous", 2),
+			demandPos("pos-1", "p-ikra", 1, 50000, 10, true),
+			demandPos("pos-2", "p-sous", 2, 0, 0, false),
 		},
 	}
 	notifier := &stubWarehouseNotifier{}
@@ -520,9 +525,10 @@ func TestEnsureOrderShipmentExistingWithoutCodes(t *testing.T) {
 	}
 }
 
-// demandPos — позиция отгрузки: id, товар (uuid в href) и количество.
-func demandPos(id, productID string, qty float64) client.MSDemandPosition {
-	p := client.MSDemandPosition{ID: id, Quantity: qty}
+// demandPos — позиция отгрузки: id, товар (uuid в href), количество, цена
+// (копейки) и НДС (ставка + признак; false — «БЕЗ НДС»).
+func demandPos(id, productID string, qty float64, price int64, vat int, vatEnabled bool) client.MSDemandPosition {
+	p := client.MSDemandPosition{ID: id, Quantity: qty, Price: price, Vat: vat, VatEnabled: vatEnabled}
 	p.Assortment.Meta.Href = "https://api.moysklad.ru/api/remap/1.2/entity/product/" + productID
 
 	return p

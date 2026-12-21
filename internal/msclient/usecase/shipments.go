@@ -197,7 +197,7 @@ func demandHasCodes(positions []client.MSDemandPosition) bool {
 // выводы из оборота по товарным группам, комментарий отгрузки и сообщение
 // складу с кнопками.
 func (uc *OrderShipmentEnsurer) finishMarkedShipment(ctx context.Context, orderID, orderName, demandID string, oc cz2.OrderCodes) error {
-	retires, err := uc.createRetireOrders(ctx, oc)
+	retires, err := uc.createRetireOrders(ctx, oc, demandID)
 	if err != nil {
 		uc.notifyWarehouse(fmt.Sprintf("В заказе %s отгрузка создана, но выводы из ассортимента не созданы: %v", orderName, err))
 
@@ -247,7 +247,18 @@ type retireDoc struct {
 // группу маркировки среди позиций заказа (бакалея — GROCERY, морепродукты/
 // икра — SEAFOOD и т.д.: группы берутся из trackingType позиций). Порядок
 // документов — порядок групп в заказе.
-func (uc *OrderShipmentEnsurer) createRetireOrders(ctx context.Context, oc cz2.OrderCodes) ([]retireDoc, error) {
+func (uc *OrderShipmentEnsurer) createRetireOrders(ctx context.Context, oc cz2.OrderCodes, demandID string) ([]retireDoc, error) {
+	// Цена и НДС вывода — как в позиции отгрузки: без цены МС в выводе сам
+	// ставит «БЕЗ НДС», поэтому переносим и цену (копейки), и ставку с признаком.
+	positions, err := uc.client.FetchDemandPositions(ctx, demandID)
+	if err != nil {
+		return nil, fmt.Errorf("позиции отгрузки %s (цена и НДС вывода): %w", demandID, err)
+	}
+	demand := make(map[string]client.MSDemandPosition, len(positions))
+	for _, p := range positions {
+		demand[p.ProductID()] = p
+	}
+
 	codes := codesByProduct(oc.Codes)
 	grouped := make(map[string][]client.RetirePosition)
 	groups := make([]string, 0, len(oc.Order.Positions))
@@ -261,9 +272,12 @@ func (uc *OrderShipmentEnsurer) createRetireOrders(ctx context.Context, oc cz2.O
 			groups = append(groups, p.TrackingType)
 		}
 		grouped[p.TrackingType] = append(grouped[p.TrackingType], client.RetirePosition{
-			ProductID: p.ProductID,
-			Quantity:  float64(p.Qty),
-			Codes:     cs,
+			ProductID:  p.ProductID,
+			Quantity:   float64(p.Qty),
+			Codes:      cs,
+			Price:      demand[p.ProductID].Price,
+			Vat:        demand[p.ProductID].Vat,
+			VatEnabled: demand[p.ProductID].VatEnabled,
 		})
 	}
 

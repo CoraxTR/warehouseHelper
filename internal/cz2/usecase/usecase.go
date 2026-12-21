@@ -34,8 +34,9 @@ type Repository interface {
 	// SaveCZ2Codes — заказ (uuid + name) и коды его позиций; возвращает,
 	// сколько кодов реально добавлено (повторный скан того же кода не ошибка).
 	SaveCZ2Codes(ctx context.Context, orderID, orderName string, codes []cz2.Code) (int, error)
-	// CZ2CodesByOrderName — сохранённые коды заказа по его номеру (name).
-	CZ2CodesByOrderName(ctx context.Context, orderName string) ([]cz2.Code, error)
+	// CZ2OrderCodesByName — последний заведённый заказ с этим номером (name),
+	// его коды и сколько всего заказов в базе носят тот же номер.
+	CZ2OrderCodesByName(ctx context.Context, orderName string) (cz2.StoredOrder, error)
 	// CZ2CodesByOrderUUID — коды заказа по uuid заказа МС (нужно отгрузке).
 	CZ2CodesByOrderUUID(ctx context.Context, orderUUID string) ([]cz2.Code, error)
 }
@@ -187,22 +188,24 @@ func (uc *UseCase) SaveCodes(ctx context.Context, orderID, orderName string, raw
 	return saved, nil
 }
 
-// OrderCodes — сохранённые коды заказа по его номеру (name): из них
-// «Просмотреть» печатает DataMatrix. Пустой ответ — ErrOrderNotFound.
-func (uc *UseCase) OrderCodes(ctx context.Context, orderName string) (string, []cz2.Code, error) {
+// OrderCodes — коды заказа для «Просмотреть» по его номеру (name): из всех
+// заказов с этим номером берём последний заведённый (номера в МС повторяются
+// год от года, и коды прошлогоднего заказа к свежему отношения не имеют).
+// Пустой ответ — ErrOrderNotFound.
+func (uc *UseCase) OrderCodes(ctx context.Context, orderName string) (cz2.OrderCodesView, error) {
 	name := strings.TrimSpace(orderName)
 	if name == "" {
-		return "", nil, cz2.ErrEmptyOrderName
+		return cz2.OrderCodesView{}, cz2.ErrEmptyOrderName
 	}
-	codes, err := uc.repo.CZ2CodesByOrderName(ctx, name)
+	stored, err := uc.repo.CZ2OrderCodesByName(ctx, name)
 	if err != nil {
-		return "", nil, fmt.Errorf("коды заказа %s: %w", name, err)
+		return cz2.OrderCodesView{}, fmt.Errorf("коды заказа %s: %w", name, err)
 	}
-	if len(codes) == 0 {
-		return "", nil, cz2.ErrOrderNotFound
+	if len(stored.Codes) == 0 {
+		return cz2.OrderCodesView{}, cz2.ErrOrderNotFound
 	}
 
-	return name, codes, nil
+	return cz2.OrderCodesView{Order: stored.Order, Codes: stored.Codes, Others: stored.Total - 1}, nil
 }
 
 // MarkedOrderState — состояние маркировки заказа для отгрузки: маркированные

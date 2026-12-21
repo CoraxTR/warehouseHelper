@@ -62,6 +62,41 @@ func TestAttachTrackingCodes(t *testing.T) {
 	}
 }
 
+// Позиция вывода из оборота несёт НДС как в отгрузке: при нулевой цене МС сам
+// ставит «БЕЗ НДС», поэтому vat/vatEnabled уходят в теле запроса явно (без
+// omitempty — «0 и false» тоже явные значения).
+func TestRetirePositionBodyVat(t *testing.T) {
+	body := retireOrderBody{
+		RetireOrderType: "DISTANCE",
+		TrackingType:    "GROCERY",
+		Positions: []retirePositionBody{{
+			Quantity:      2,
+			Price:         12000,
+			Vat:           22,
+			VatEnabled:    true,
+			TrackingCodes: cisCodes([]string{"0100810020931822215U6gY2?N-mQUA"}),
+		}},
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var doc struct {
+		Positions []struct {
+			Price      int64 `json:"price"`
+			Vat        int   `json:"vat"`
+			VatEnabled bool  `json:"vatEnabled"`
+		} `json:"positions"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("разбор тела: %v", err)
+	}
+	if len(doc.Positions) != 1 || doc.Positions[0].Price != 12000 || doc.Positions[0].Vat != 22 || !doc.Positions[0].VatEnabled {
+		t.Fatalf("цена/НДС позиции вывода = %+v, want 12000/22/true", doc.Positions)
+	}
+}
+
 // MSDemandPosition.ProductID берёт uuid товара из meta.href.
 func TestDemandPositionProductID(t *testing.T) {
 	p := MSDemandPosition{}

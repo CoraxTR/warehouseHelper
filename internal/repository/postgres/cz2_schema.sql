@@ -8,11 +8,17 @@ DROP TABLE IF EXISTS cz2_orders;
 CREATE TABLE cz2_orders (
     id         BIGSERIAL PRIMARY KEY,
     order_uuid TEXT NOT NULL,   -- uuid заказа МойСклада (из ссылки customerorder/<uuid>)
-    order_name TEXT NOT NULL    -- номер заказа (name в МС): по нему ищет «Просмотреть»
+    order_name TEXT NOT NULL,   -- номер заказа (name в МС): по нему ищет «Просмотреть»
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now() -- когда завели: номер повторяется год от года
 );
 
--- Один заказ = один номер; повторное сохранение дополняет его коды.
-CREATE UNIQUE INDEX cz2_orders_name_uniq ON cz2_orders (order_name);
+-- Один заказ = один uuid; повторное сохранение дополняет его коды. Номер (name)
+-- ключом быть не может: нумерация МС год от года идёт с начала, и заказ 2026
+-- года «1» с заказом 2027 года «1» — разные заказы с разными кодами.
+CREATE UNIQUE INDEX cz2_orders_uuid_uniq ON cz2_orders (order_uuid);
+
+-- Поиск «Просмотреть» по номеру: из всех заказов с этим номером берём последний.
+CREATE INDEX cz2_orders_name_idx ON cz2_orders (order_name);
 
 CREATE TABLE cz2_codes (
     id           BIGSERIAL PRIMARY KEY,

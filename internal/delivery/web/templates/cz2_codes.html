@@ -13,7 +13,7 @@
         .cz2-img { width: 240px; height: 240px; image-rendering: pixelated; background: #fff; }
         .cz2-caption { font-size: 14px; text-align: center; line-height: 1.3; }
         @media print {
-            .sidebar, .navtoggle, .brandbar, .topbar .btn, .back, .banner { display: none !important; }
+            .sidebar, .navtoggle, .brandbar, .topbar .btn, .back, .banner, .constraint { display: none !important; }
             .cz2-grid { grid-template-columns: repeat(2, 1fr); padding: 0; }
             .cz2-card { break-inside: avoid; page-break-inside: avoid; }
             .cz2-img { width: 240px; height: 240px; }
@@ -44,6 +44,11 @@
     </div>
 
     {{if .Saved}}<div class="banner ok">Сохранено кодов: {{.Saved}}</div>{{end}}
+
+    <div class="constraint hint">
+        Заказ заведён {{.Created}} · uuid {{.OrderID}}.
+        {{if .Others}}<b>Номер {{.OrderName}} в базе не один: ещё заказов — {{.Others}}. Показан последний заведённый.</b>{{end}}
+    </div>
 
     <div class="cz2-grid">
         {{range .Cards}}

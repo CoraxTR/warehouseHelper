@@ -11,9 +11,10 @@ import (
 )
 
 // SaveCZ2Codes сохраняет заказ (uuid + номер) и коды его позиций («Честный
-// знак 2.0») в одной транзакции. Заказ ищется по номеру (name): повторное
-// сохранение дополняет его коды. Возвращает, сколько кодов реально добавлено:
-// повторный скан того же кода в том же заказе — не ошибка и не дубль.
+// знак 2.0») в одной транзакции. Заказ ищется по uuid: повторное сохранение
+// дополняет его коды. Номер (name) — только подпись, по нему заказ не ищут:
+// нумерация МС год от года идёт с начала. Возвращает, сколько кодов реально
+// добавлено: повторный скан того же кода в том же заказе — не ошибка и не дубль.
 func (pg *PGClient) SaveCZ2Codes(ctx context.Context, orderID, orderName string, codes []cz2.Code) (int, error) {
 	tx, err := pg.Pool.Begin(ctx)
 	if err != nil {
@@ -24,7 +25,7 @@ func (pg *PGClient) SaveCZ2Codes(ctx context.Context, orderID, orderName string,
 	var id int64
 	err = tx.QueryRow(ctx,
 		`INSERT INTO cz2_orders (order_uuid, order_name) VALUES ($1, $2)
-		 ON CONFLICT (order_name) DO UPDATE SET order_uuid = EXCLUDED.order_uuid
+		 ON CONFLICT (order_uuid) DO UPDATE SET order_name = EXCLUDED.order_name
 		 RETURNING id`,
 		orderID, orderName,
 	).Scan(&id)
@@ -55,35 +56,41 @@ func (pg *PGClient) SaveCZ2Codes(ctx context.Context, orderID, orderName string,
 	return saved, nil
 }
 
-// CZ2CodesByOrderName — сохранённые коды заказа по его номеру (name), в
-// порядке добавления. Пустой результат — заказа с кодами нет.
-func (pg *PGClient) CZ2CodesByOrderName(ctx context.Context, orderName string) ([]cz2.Code, error) {
-	rows, err := pg.Pool.Query(ctx,
-		`SELECT c.product_id, c.product_name, c.code
-		 FROM cz2_codes c
-		 JOIN cz2_orders o ON o.id = c.order_id
-		 WHERE o.order_name = $1
-		 ORDER BY c.id`,
-		orderName,
+// CZ2OrderCodesByName — коды последнего заведённого заказа с этим номером
+// (name): номера в МС повторяются год от года, поэтому «Просмотреть» по
+// номеру открывает свежий заказ. Возвращает сам заказ (uuid, номер, когда
+// завели), его коды и сколько всего заказов в базе носят тот же номер
+// (0 — заказа с таким номером нет).
+func (pg *PGClient) CZ2OrderCodesByName(ctx context.Context, orderName string) (cz2.StoredOrder, error) {
+	var (
+		orderID int64
+		stored  cz2.StoredOrder
 	)
+	// count(*) OVER () считает все строки с этим номером ДО LIMIT 1 — одним
+	// запросом и заказ, и «сколько их всего».
+	err := pg.Pool.QueryRow(ctx,
+		`SELECT id, order_uuid, order_name, created_at, count(*) OVER ()
+		 FROM cz2_orders
+		 WHERE order_name = $1
+		 ORDER BY id DESC
+		 LIMIT 1`,
+		orderName,
+	).Scan(&orderID, &stored.Order.ID, &stored.Order.Name, &stored.Order.Created, &stored.Total)
 	if err != nil {
-		return nil, fmt.Errorf("query cz2 codes %q: %w", orderName, err)
-	}
-	defer rows.Close()
-
-	codes := make([]cz2.Code, 0)
-	for rows.Next() {
-		var c cz2.Code
-		if err := rows.Scan(&c.ProductID, &c.ProductName, &c.Code); err != nil {
-			return nil, fmt.Errorf("scan cz2 code: %w", err)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return cz2.StoredOrder{}, nil
 		}
-		codes = append(codes, c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("rows cz2 codes: %w", err)
+
+		return cz2.StoredOrder{}, fmt.Errorf("query cz2 order %q: %w", orderName, err)
 	}
 
-	return codes, nil
+	codes, err := pg.CZ2CodesByOrderUUID(ctx, stored.Order.ID)
+	if err != nil {
+		return cz2.StoredOrder{}, err
+	}
+	stored.Codes = codes
+
+	return stored, nil
 }
 
 // CZ2CodesByOrderUUID — коды заказа по uuid заказа МойСклада (так заказ

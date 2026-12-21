@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
+	"time"
 
 	"warehouseHelper/internal/cz2"
 	"warehouseHelper/internal/cz2/marking"
@@ -43,31 +45,37 @@ func (f *fakeClient) SearchCustomerOrdersByName(_ context.Context, _ string) ([]
 	return f.search, nil
 }
 
-// fakeRepo — коды в памяти: ключ — номер заказа.
+// fakeRepo — коды в памяти: заказы в порядке заведения (как BIGSERIAL id в
+// базе), ключ кодов — uuid заказа. Номер (name) — подпись: год от года он
+// повторяется, поэтому «последний заведённый» ищется так же, как в базе, — по
+// порядку заведения.
 type fakeRepo struct {
-	orders map[string]string // номер → uuid
-	codes  map[string][]cz2.Code
-	saved  int
-}
-
-func (f *fakeRepo) CZ2CodesByOrderUUID(_ context.Context, orderUUID string) ([]cz2.Code, error) {
-	for name, id := range f.orders {
-		if id == orderUUID {
-			return f.codes[name], nil
-		}
-	}
-
-	return nil, nil
+	orders []cz2.SavedOrder      // в порядке заведения: последний — свежий
+	codes  map[string][]cz2.Code // uuid → коды
 }
 
 func newFakeRepo() *fakeRepo {
-	return &fakeRepo{orders: map[string]string{}, codes: map[string][]cz2.Code{}}
+	return &fakeRepo{codes: map[string][]cz2.Code{}}
+}
+
+// addOrder — заказ уже в базе (как после SaveCZ2Codes).
+func (f *fakeRepo) addOrder(id, name string, created time.Time, codes ...cz2.Code) {
+	f.orders = append(f.orders, cz2.SavedOrder{ID: id, Name: name, Created: created})
+	f.codes[id] = append(f.codes[id], codes...)
+}
+
+func (f *fakeRepo) CZ2CodesByOrderUUID(_ context.Context, orderUUID string) ([]cz2.Code, error) {
+	return f.codes[orderUUID], nil
 }
 
 func (f *fakeRepo) SaveCZ2Codes(_ context.Context, orderID, orderName string, codes []cz2.Code) (int, error) {
-	f.orders[orderName] = orderID
+	if i := slices.IndexFunc(f.orders, func(o cz2.SavedOrder) bool { return o.ID == orderID }); i >= 0 {
+		f.orders[i].Name = orderName
+	} else {
+		f.orders = append(f.orders, cz2.SavedOrder{ID: orderID, Name: orderName, Created: time.Now()})
+	}
 	have := map[string]bool{}
-	for _, c := range f.codes[orderName] {
+	for _, c := range f.codes[orderID] {
 		have[c.Code] = true
 	}
 	added := 0
@@ -76,16 +84,32 @@ func (f *fakeRepo) SaveCZ2Codes(_ context.Context, orderID, orderName string, co
 			continue
 		}
 		have[c.Code] = true
-		f.codes[orderName] = append(f.codes[orderName], c)
+		f.codes[orderID] = append(f.codes[orderID], c)
 		added++
 	}
-	f.saved = added
 
 	return added, nil
 }
 
-func (f *fakeRepo) CZ2CodesByOrderName(_ context.Context, orderName string) ([]cz2.Code, error) {
-	return f.codes[orderName], nil
+// CZ2OrderCodesByName — заказ с этим номером, который заводён последним, его
+// коды и сколько всего заказов в базе носят тот же номер.
+func (f *fakeRepo) CZ2OrderCodesByName(_ context.Context, orderName string) (cz2.StoredOrder, error) {
+	var (
+		last  cz2.SavedOrder
+		total int
+	)
+	for _, o := range f.orders {
+		if o.Name != orderName {
+			continue
+		}
+		total++
+		last = o
+	}
+	if total == 0 {
+		return cz2.StoredOrder{}, nil
+	}
+
+	return cz2.StoredOrder{Order: last, Codes: f.codes[last.ID], Total: total}, nil
 }
 
 func posHREF(id string) client.MSMeta {
@@ -134,11 +158,10 @@ func TestMarkedOrderState(t *testing.T) {
 		},
 	}
 	repo := newFakeRepo()
-	repo.orders["19191"] = orderID
-	repo.codes["19191"] = []cz2.Code{
-		{ProductID: "p-ikra", Code: "0104620018540563215KiSsk91EE1292sUFg="},
-		{ProductID: "p-sous", Code: "0100810020931822215U6gY2?N-mQUA93CMa0"},
-	}
+	repo.addOrder(orderID, "19191", time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC),
+		cz2.Code{ProductID: "p-ikra", Code: "0104620018540563215KiSsk91EE1292sUFg="},
+		cz2.Code{ProductID: "p-sous", Code: "0100810020931822215U6gY2?N-mQUA93CMa0"},
+	)
 	uc := NewUseCase(fc, repo)
 
 	state, err := uc.MarkedOrderState(context.Background(), orderID)
@@ -152,7 +175,7 @@ func TestMarkedOrderState(t *testing.T) {
 		t.Fatalf("Missing = %+v, want соус 2/1", state.Missing)
 	}
 
-	repo.codes["19191"] = append(repo.codes["19191"], cz2.Code{ProductID: "p-sous", Code: "0100810020931822215TkkYiNbInt=o93XXSs"})
+	repo.codes[orderID] = append(repo.codes[orderID], cz2.Code{ProductID: "p-sous", Code: "0100810020931822215TkkYiNbInt=o93XXSs"})
 	state, err = uc.MarkedOrderState(context.Background(), orderID)
 	if err != nil {
 		t.Fatalf("MarkedOrderState (полный): %v", err)
@@ -271,14 +294,14 @@ func TestSaveCodes(t *testing.T) {
 	if saved != 2 {
 		t.Fatalf("сохранено %d, ждали 2", saved)
 	}
-	if repo.orders["19191"] != orderID {
-		t.Fatalf("uuid заказа в базе %q", repo.orders["19191"])
+	if len(repo.orders) != 1 || repo.orders[0].ID != orderID || repo.orders[0].Name != "19191" {
+		t.Fatalf("заказ в базе: %+v, ждали uuid=%s номер=19191", repo.orders, orderID)
 	}
 	want := "0100810020931860215U6gY2?N-mQUA93CMa0"
-	if got := repo.codes["19191"][0].Code; got != want {
+	if got := repo.codes[orderID][0].Code; got != want {
 		t.Fatalf("код 0: %q, ждали %q", got, want)
 	}
-	if got := repo.codes["19191"][1].Code; got != want2 {
+	if got := repo.codes[orderID][1].Code; got != want2 {
 		t.Fatalf("код 1: %q, ждали %q", got, want2)
 	}
 	// Повторный скан — не дубль и не ошибка.
@@ -286,8 +309,8 @@ func TestSaveCodes(t *testing.T) {
 	if err != nil || saved != 0 {
 		t.Fatalf("повтор: saved=%d err=%v, ждали 0/nil", saved, err)
 	}
-	if len(repo.codes["19191"]) != 2 {
-		t.Fatalf("дубли в базе: %+v", repo.codes["19191"])
+	if len(repo.codes[orderID]) != 2 {
+		t.Fatalf("дубли в базе: %+v", repo.codes[orderID])
 	}
 }
 
@@ -315,18 +338,68 @@ func TestSaveCodesEmpty(t *testing.T) {
 
 func TestOrderCodes(t *testing.T) {
 	repo := newFakeRepo()
-	repo.codes["19191"] = []cz2.Code{{ProductID: "p1", ProductName: "Икра", Code: "0100810020931860215U6gY2?N-mQUA93CMa0"}}
+	repo.addOrder("uuid-1", "19191", time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC),
+		cz2.Code{ProductID: "p1", ProductName: "Икра", Code: "0100810020931860215U6gY2?N-mQUA93CMa0"},
+	)
 	uc := NewUseCase(&fakeClient{}, repo)
 
-	name, codes, err := uc.OrderCodes(context.Background(), " 19191 ")
-	if err != nil || name != "19191" || len(codes) != 1 {
-		t.Fatalf("OrderCodes: name=%q codes=%d err=%v", name, len(codes), err)
+	view, err := uc.OrderCodes(context.Background(), " 19191 ")
+	if err != nil || view.Order.Name != "19191" || view.Order.ID != "uuid-1" || len(view.Codes) != 1 {
+		t.Fatalf("OrderCodes: %+v err=%v", view, err)
 	}
-	if _, _, err := uc.OrderCodes(context.Background(), ""); !errors.Is(err, cz2.ErrEmptyOrderName) {
+	if view.Others != 0 {
+		t.Fatalf("Others = %d, ждали 0 (номер в базе один)", view.Others)
+	}
+	if _, err := uc.OrderCodes(context.Background(), ""); !errors.Is(err, cz2.ErrEmptyOrderName) {
 		t.Fatalf("пустой номер: err = %v", err)
 	}
-	if _, _, err := uc.OrderCodes(context.Background(), "99999"); !errors.Is(err, cz2.ErrOrderNotFound) {
+	if _, err := uc.OrderCodes(context.Background(), "99999"); !errors.Is(err, cz2.ErrOrderNotFound) {
 		t.Fatalf("неизвестный номер: err = %v", err)
+	}
+}
+
+// Номер заказа год от года повторяется: заказ 2026 года «1» и заказ 2027 года
+// «1» — разные заказы с разными кодами. Коды не смешиваются (ключ — uuid),
+// «Просмотреть» по номеру открывает последний заведённый и говорит, что номер
+// в базе не один.
+func TestOrderCodesSameNameDifferentOrders(t *testing.T) {
+	const (
+		uuid2026 = "aaaa1111-0000-0000-0000-000000000001"
+		uuid2027 = "bbbb2222-0000-0000-0000-000000000001"
+		code2026 = "0100810020931860215U6gY2?N-mQUA93CMa0"
+		code2027 = "0100810020931860215TkkYiNbInt=o93XXSs"
+	)
+	repo := newFakeRepo()
+	repo.addOrder(uuid2026, "1", time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC),
+		cz2.Code{ProductID: "p1", ProductName: "Икра", Code: code2026})
+	uc := NewUseCase(&fakeClient{}, repo)
+
+	if _, err := uc.SaveCodes(context.Background(), uuid2027, "1", []cz2.Code{
+		{ProductID: "p1", ProductName: "Икра", Code: code2027},
+	}); err != nil {
+		t.Fatalf("SaveCodes 2027: %v", err)
+	}
+
+	// Коды прошлогоднего заказа на месте и не пополнились кодами нового.
+	if got := repo.codes[uuid2026]; len(got) != 1 || got[0].Code != code2026 {
+		t.Fatalf("коды заказа 2026: %+v, ждали только %q", got, code2026)
+	}
+	if got := repo.codes[uuid2027]; len(got) != 1 || got[0].Code != code2027 {
+		t.Fatalf("коды заказа 2027: %+v, ждали только %q", got, code2027)
+	}
+
+	view, err := uc.OrderCodes(context.Background(), "1")
+	if err != nil {
+		t.Fatalf("OrderCodes: %v", err)
+	}
+	if view.Order.ID != uuid2027 {
+		t.Fatalf("открыт заказ %s, ждали последний заведённый %s", view.Order.ID, uuid2027)
+	}
+	if len(view.Codes) != 1 || view.Codes[0].Code != code2027 {
+		t.Fatalf("коды открытого заказа: %+v, ждали только %q", view.Codes, code2027)
+	}
+	if view.Others != 1 {
+		t.Fatalf("Others = %d, ждали 1 (в базе ещё заказ 2026 с тем же номером)", view.Others)
 	}
 }
 
