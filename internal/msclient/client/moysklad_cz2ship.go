@@ -40,10 +40,15 @@ func cisCodes(codes []string) []MSTrackingCode {
 }
 
 // MSDemandPosition — позиция отгрузки с кодами маркировки: по ней видно,
-// проставлены ли в существующей отгрузке коды ЧЗ.
+// проставлены ли в существующей отгрузке коды ЧЗ. Vat/VatEnabled — НДС
+// позиции в отгрузке (ставка и признак; false — «БЕЗ НДС»), нужны, чтобы
+// перенести его в вывод из оборота.
 type MSDemandPosition struct {
 	ID         string  `json:"id"`
 	Quantity   float64 `json:"quantity"`
+	Price      int64   `json:"price"` // копейки
+	Vat        int     `json:"vat"`
+	VatEnabled bool    `json:"vatEnabled"`
 	Assortment struct {
 		Meta Meta `json:"meta"`
 	} `json:"assortment"`
@@ -55,12 +60,16 @@ func (p MSDemandPosition) ProductID() string {
 	return hrefID(p.Assortment.Meta.Href)
 }
 
-// RetirePosition — позиция вывода из оборота: uuid товара, количество и коды
-// маркировки в формате cis (01+GTIN+21+серийник).
+// RetirePosition — позиция вывода из оборота: uuid товара, количество, коды
+// маркировки в формате cis (01+GTIN+21+серийник) и цена с НДС как в отгрузке
+// (цена — копейки: при нулевой цене МС в выводе сам ставит «БЕЗ НДС»).
 type RetirePosition struct {
-	ProductID string
-	Quantity  float64
-	Codes     []string
+	ProductID  string
+	Quantity   float64
+	Codes      []string
+	Price      int64
+	Vat        int
+	VatEnabled bool
 }
 
 // AttachTrackingCodes вставляет коды маркировки в шаблон отгрузки
@@ -291,6 +300,9 @@ type retireOrderBody struct {
 type retirePositionBody struct {
 	Assortment    MSMetaRef        `json:"assortment"`
 	Quantity      float64          `json:"quantity"`
+	Price         int64            `json:"price"`
+	Vat           int              `json:"vat"`
+	VatEnabled    bool             `json:"vatEnabled"`
 	TrackingCodes []MSTrackingCode `json:"trackingCodes"`
 }
 
@@ -319,6 +331,9 @@ func (msac *MSAPIClient) CreateRetireOrder(parentctx context.Context, trackingTy
 				MediaType: MSApplicationJSON,
 			}},
 			Quantity:      p.Quantity,
+			Price:         p.Price,
+			Vat:           p.Vat,
+			VatEnabled:    p.VatEnabled,
 			TrackingCodes: cisCodes(p.Codes),
 		})
 	}

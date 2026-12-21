@@ -83,6 +83,9 @@ type Cz2Card struct {
 // Cz2CodesPageData — результат «Просмотреть»: знаки заказа.
 type Cz2CodesPageData struct {
 	OrderName string
+	OrderID   string // uuid заказа: по нему видно, какой именно заказ с этим номером открыт
+	Created   string // ДД.ММ.ГГГГ — когда заказ завели (по этому «Просмотреть» и выбирает последний)
+	Others    int    // сколько ещё заказов в базе с тем же номером (номер повторяется год от года)
 	Cards     []Cz2Card
 	Saved     int
 }
@@ -232,14 +235,14 @@ func (h *Handler) CZ2View(w http.ResponseWriter, r *http.Request) {
 		h.renderCZ2View(w, Cz2ViewPageData{Saved: saved})
 		return
 	}
-	name, codes, err := h.cz2UC.OrderCodes(r.Context(), number)
+	view, err := h.cz2UC.OrderCodes(r.Context(), number)
 	if err != nil {
 		h.renderCZ2View(w, Cz2ViewPageData{Number: number, Error: cz2ErrorText(err)})
 		return
 	}
 
-	cards := make([]Cz2Card, 0, len(codes))
-	for _, c := range codes {
+	cards := make([]Cz2Card, 0, len(view.Codes))
+	for _, c := range view.Codes {
 		card := Cz2Card{ProductName: c.ProductName, Code: c.Code}
 		png, err := marking.EncodePNG(c.Code)
 		if err != nil {
@@ -250,7 +253,14 @@ func (h *Handler) CZ2View(w http.ResponseWriter, r *http.Request) {
 		cards = append(cards, card)
 	}
 
-	h.renderCZ2Codes(w, Cz2CodesPageData{OrderName: name, Cards: cards, Saved: saved})
+	h.renderCZ2Codes(w, Cz2CodesPageData{
+		OrderName: view.Order.Name,
+		OrderID:   view.Order.ID,
+		Created:   view.Order.Created.Format("02.01.2006"),
+		Others:    view.Others,
+		Cards:     cards,
+		Saved:     saved,
+	})
 }
 
 // renderCZ2OrderPage — страница заказа: тянет заказ из МС (маркированные
