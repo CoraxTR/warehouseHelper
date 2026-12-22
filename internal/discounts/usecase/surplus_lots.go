@@ -43,7 +43,7 @@ func (uc *UseCase) SurplusLots(ctx context.Context, now time.Time) ([]discounts.
 		if !p.HasSurplus {
 			continue
 		}
-		site, _ := discounts.Resolve(p.Manual, p.Permanent, p.Expiry, p.Surplus)
+		site, _ := p.Desired()
 		tg := p.TelegramManual
 		if tg == nil {
 			tg = p.TelegramPlain

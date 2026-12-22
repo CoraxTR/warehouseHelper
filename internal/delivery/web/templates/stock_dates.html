@@ -524,10 +524,17 @@
 
         // Effective канала = COALESCE(manual, NULLIF(plain,0)): ручная важнее
         // «просто» и перекрывает её как есть, включая заданный ноль (0 %).
+        // Исключение — постоянная скидка поставщика (владелец значения
+        // permanent): ручной ноль — запрет движка, а не отказ от скидки
+        // поставщика, поэтому такое значение он не перекрывает (решение
+        // владельца 22.12.2026).
         function effectiveDiscount(lot, channel) {
             var manual = (channel === 'general') ? lot.discount_general_manual : lot.discount_telegram_manual;
             var plain = (channel === 'general') ? lot.discount_general : lot.discount_telegram;
             var m = manualValue(manual);
+            if (channel === 'general' && m === 0 && lot.discount_general_owner === 'permanent') {
+                return discountValue(plain);
+            }
             return (m != null) ? m : discountValue(plain);
         }
 

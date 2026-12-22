@@ -2267,25 +2267,31 @@ func TestSetManualDiscountNotifiesManualListener(t *testing.T) {
 // TestEffectiveDiscount — правило effective-скидки колонок product_stock держим
 // копией у себя (зеркала: daystate.EffectiveDiscount и SQL daystate_repo.go):
 // ручная перекрывает простую как есть, включая ручную 0 %, а ноль в простой
-// колонке — «скидки нет».
+// колонке — «скидки нет». Исключение — постоянная скидка поставщика (владелец
+// значения permanent): ручной ноль её не перекрывает (решение владельца 22.12.2026).
 func TestEffectiveDiscount(t *testing.T) {
 	mv := func(v int16) *int16 { return &v }
 
 	tests := []struct {
 		name          string
 		manual, plain *int16
+		owner         string
 		want          *int16
 	}{
-		{"ручная перекрывает простую", mv(15), mv(20), mv(15)},
-		{"ручная 0 — это скидка 0 %, а не «нет скидки»", mv(0), mv(20), mv(0)},
-		{"без ручной берём простую", nil, mv(20), mv(20)},
-		{"ноль в простой — скидки нет", nil, mv(0), nil},
-		{"обе пустые — скидки нет", nil, nil, nil},
+		{"ручная перекрывает простую", mv(15), mv(20), "", mv(15)},
+		{"ручная 0 — это скидка 0 %, а не «нет скидки»", mv(0), mv(20), "", mv(0)},
+		{"без ручной берём простую", nil, mv(20), "", mv(20)},
+		{"ноль в простой — скидки нет", nil, mv(0), "", nil},
+		{"обе пустые — скидки нет", nil, nil, "", nil},
+		{"ручной 0 не перекрывает постоянную", mv(0), mv(5), stock.DiscountOwnerPermanent, mv(5)},
+		{"ручной 0 при постоянной без значения — скидки нет", mv(0), nil, stock.DiscountOwnerPermanent, nil},
+		{"ручной 0 при чужом владельце — 0 %", mv(0), mv(5), stock.DiscountOwnerExpiry, mv(0)},
+		{"ручная 15 важнее постоянной", mv(15), mv(5), stock.DiscountOwnerPermanent, mv(15)},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := effectiveDiscount(tc.manual, tc.plain)
+			got := effectiveDiscount(tc.manual, tc.plain, tc.owner)
 			switch {
 			case tc.want == nil && got != nil:
 				t.Errorf("получено %d, want nil (скидки нет)", *got)

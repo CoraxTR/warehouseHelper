@@ -376,7 +376,7 @@ func inStockLots(lots []stock.Lot) bool {
 func generalDiscountOfLots(lots []stock.Lot) *int16 {
 	var top *int16
 	for _, l := range lots {
-		v := effectiveDiscount(l.GeneralManual, l.General)
+		v := effectiveDiscount(l.GeneralManual, l.General, l.GeneralOwner)
 		if v == nil {
 			continue
 		}
@@ -391,14 +391,30 @@ func generalDiscountOfLots(lots []stock.Lot) *int16 {
 
 // effectiveDiscount — effective-скидка канала из пары колонок product_stock:
 // ручная перекрывает «простую» как есть, включая ручную 0 % («скидка 0 %»), а
-// ноль в простой колонке — «скидки нет» (NULL). Держим копию у себя, а не
-// импортируем daystate: правило описывает наши колонки, и ради четырёх строк в
-// зависимостях стока не должен появляться модуль-сосед — границу сток держит
-// портами (см. DayStateRecorder рядом).
-func effectiveDiscount(manual, plain *int16) *int16 {
+// ноль в простой колонке — «скидки нет» (NULL). Исключение — постоянная скидка
+// поставщика (владелец значения permanent): ручной ноль — запрет движка, а не
+// отказ от скидки поставщика, поэтому такое значение он не перекрывает (решение
+// владельца 22.12.2026). Держим копию у себя, а не импортируем daystate:
+// правило описывает наши колонки, и ради четырёх строк в зависимостях стока не
+// должен появляться модуль-сосед — границу сток держит портами (см.
+// DayStateRecorder рядом).
+func effectiveDiscount(manual, plain *int16, owner string) *int16 {
 	if manual != nil {
+		if *manual == 0 && owner == stock.DiscountOwnerPermanent {
+			return plainPositive(plain)
+		}
 		return manual
 	}
+	if plain == nil || *plain == 0 {
+		return nil
+	}
+
+	return plain
+}
+
+// plainPositive — значение «простой» колонки, если оно задано и больше нуля
+// (ноль там — legacy-«скидки нет»).
+func plainPositive(plain *int16) *int16 {
 	if plain == nil || *plain == 0 {
 		return nil
 	}

@@ -441,7 +441,10 @@ func (r *Registry) activeLocked() []discounts.Row {
 func (r *Registry) standingLocked() []discounts.Row {
 	rows := make([]discounts.Row, 0, len(r.snap))
 	for _, p := range r.snap {
-		if p.Frozen() {
+		if p.Frozen() && !p.floorKept() {
+			// Накрытая запретом пара без постоянной: скидки по ней не будет.
+			// С постоянной — остаётся в отчёте: запрет гасит движок, а скидку
+			// поставщика не снимает (решение владельца 22.12.2026).
 			continue
 		}
 		row := p.AppliedRow()
