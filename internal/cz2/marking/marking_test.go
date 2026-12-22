@@ -198,3 +198,21 @@ func TestCIS(t *testing.T) {
 		}
 	}
 }
+
+// Скан 22.12.2026: пистолет отдаёт знаки по русской таблице — кириллица в
+// буквах, а «:» и «?» как есть. Раньше «?» в конце уходил в «&» (перевод по
+// позициям клавиш применялся и к ASCII), и КМ переставал совпадать с этикеткой.
+func TestFixLayoutKeepsASCIIWhenKeyboardTableIsRussian(t *testing.T) {
+	in := "0104660307800121215:йШФЩЙППЭРи?"
+	want := "0104660307800121215:qIAOQGG\"Hb?"
+	out, changed := FixLayout(in)
+	if !changed || out != want {
+		t.Fatalf("FixLayout(%q) = %q (%v), ждали %q", in, out, changed, want)
+	}
+
+	// Точка при таких знаках тоже остаётся точкой, а не «/».
+	out, _ = FixLayout("01Ж6:п.и?")
+	if out != "01:6:g.b?" {
+		t.Fatalf("FixLayout с точкой = %q, ждали %q", out, "01:6:g.b?")
+	}
+}

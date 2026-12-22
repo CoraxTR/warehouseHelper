@@ -75,9 +75,17 @@
                 if (!hasCyr(s)) {
                     return s;
                 }
+                // Если в строке с кириллицей знак ASCII остался собой (":", ";",
+                // "?", ...), пистолет шлёт знаки по русской таблице: ASCII не
+                // переводим, иначе «?» уходит в «&» (скан 22.12.2026).
+                var keepASCII = /["&'\/:;<>]/.test(s);
                 var out = "";
                 for (var i = 0; i < s.length; i++) {
                     var ch = s.charAt(i);
+                    if (keepASCII && ch.charCodeAt(0) < 0x7f) {
+                        out += ch;
+                        continue;
+                    }
                     out += map.hasOwnProperty(ch) ? map[ch] : ch;
                 }
                 return out;
