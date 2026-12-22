@@ -139,7 +139,8 @@ func (uc *OrderShipmentEnsurer) EnsureOrderShipment(ctx context.Context, id, ord
 	done := metrics.Track(trackPkg, "EnsureOrderShipment")
 	defer done()
 
-	defer uc.lockOrder(id)()
+	release := uc.lockOrder(id)
+	defer release()
 
 	state, err := uc.client.FetchOrderShipmentState(ctx, id)
 	if err != nil {
