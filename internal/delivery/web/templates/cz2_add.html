@@ -95,7 +95,10 @@
             if (!input) {
                 return;
             }
-            input.addEventListener('input', function () {
+            // Не на каждый знак: пистолет шлёт строку посимвольно, и перевод
+            // «на лету» прогонял бы знаки повторно. Переводим целиком при уходе
+            // из поля (сервер всё равно перепроверит).
+            input.addEventListener('change', function () {
                 var fixed = fixLayout(input.value);
                 if (fixed !== input.value) {
                     input.value = fixed;

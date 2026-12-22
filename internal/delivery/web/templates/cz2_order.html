@@ -137,7 +137,11 @@
                 firstEmpty.select();
             }
             for (var i = 0; i < inputs.length; i++) {
-                inputs[i].addEventListener('input', function () {
+                // Перевод — не на каждый знак: пистолет шлёт код посимвольно, и
+                // перевод «на лету» прогонял одни и те же знаки повторно
+                // («,» → «?» → «&» на старом скане US-раскладки). Переводим
+                // строку целиком — при уходе из поля и перед отправкой формы.
+                inputs[i].addEventListener('change', function () {
                     var fixed = fixLayout(this.value);
                     if (fixed !== this.value) {
                         this.value = fixed;
@@ -164,10 +168,14 @@
                 form.addEventListener('submit', function (e) {
                     var list = codes();
                     for (var i = 0; i < list.length; i++) {
-                        if (!list[i].value.replace(/\s/g, '')) {
+                        // Enter отправляет форму без ухода из поля — переводим здесь.
+                        list[i].value = fixLayout(list[i].value);
+                    }
+                    for (var j = 0; j < list.length; j++) {
+                        if (!list[j].value.replace(/\s/g, '')) {
                             e.preventDefault();
-                            alert('Не отсканирован код в строке ' + (i + 1));
-                            list[i].focus();
+                            alert('Не отсканирован код в строке ' + (j + 1));
+                            list[j].focus();
                             return false;
                         }
                     }
