@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -25,7 +26,7 @@ func TestCreateDemandSerialized(t *testing.T) {
 		calls    int
 	)
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		inFlight++
 		calls++
@@ -43,7 +44,7 @@ func TestCreateDemandSerialized(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"id":"d-` + string(rune('0'+n)) + `","name":"000` + string(rune('0'+n)) + `"}`))
+		_, _ = fmt.Fprintf(w, `{"id":"d-%d","name":"000%d"}`, n, n)
 	}))
 	t.Cleanup(server.Close)
 
@@ -65,11 +66,9 @@ func TestCreateDemandSerialized(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for i := range 2 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+		wg.Go(func() {
 			_, errs[i] = msac.CreateDemand(context.Background(), json.RawMessage(`{"name":""}`))
-		}(i)
+		})
 	}
 	wg.Wait()
 
