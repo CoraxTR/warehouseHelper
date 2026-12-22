@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"warehouseHelper/internal/cz2"
@@ -74,6 +75,47 @@ type OrderShipmentEnsurer struct {
 	marking  CZ2Marking
 	notices  ShipNoticeRepo
 	now      func() time.Time
+
+	mu    sync.Mutex
+	holds map[string]*orderHold
+}
+
+// orderHold — замок одного заказа: вызовы по одному заказу идут по очереди,
+// разные заказы друг друга не ждут.
+type orderHold struct {
+	mu      sync.Mutex
+	waiters int
+}
+
+// lockOrder — сериализация работы по заказу. Поводов запустить отгрузку два и
+// больше (кнопка «Отгрузить повторно» и фон экспорта РефГо, двойной запуск
+// экспорта), а проверка «отгрузки нет» и её создание — не атомарны: пока один
+// вызов ждёт шаблон, второй читает то же «отгрузок нет» и создаёт свою. МС
+// выдаёт двум отгрузкам один номер, и дальше уникальность name роняет правки
+// комментария (случай 22.12.2026: две отгрузки 111c5940… и 10f880b4…, 412 на
+// UpdateDemandDescription). Возвращает функцию освобождения.
+func (uc *OrderShipmentEnsurer) lockOrder(id string) func() {
+	uc.mu.Lock()
+	hold, ok := uc.holds[id]
+	if !ok {
+		hold = &orderHold{}
+		uc.holds[id] = hold
+	}
+	hold.waiters++
+	uc.mu.Unlock()
+
+	hold.mu.Lock()
+
+	return func() {
+		hold.mu.Unlock()
+
+		uc.mu.Lock()
+		hold.waiters--
+		if hold.waiters == 0 {
+			delete(uc.holds, id)
+		}
+		uc.mu.Unlock()
+	}
 }
 
 func NewOrderShipmentEnsurer(client OrderShipmentClient, notifier WarehouseNotifier, marking CZ2Marking, notices ShipNoticeRepo) *OrderShipmentEnsurer {
@@ -83,15 +125,21 @@ func NewOrderShipmentEnsurer(client OrderShipmentClient, notifier WarehouseNotif
 		marking:  marking,
 		notices:  notices,
 		now:      time.Now,
+		holds:    make(map[string]*orderHold),
 	}
 }
 
 // EnsureOrderShipment проверяет состояние отгрузки заказа и, при
 // необходимости, создаёт отгрузку или уведомляет склад о несоответствии.
 // orderName и refgoNumber — номер заказа МС и номер РефГо (для сообщений).
+// Вызовы по одному заказу идут по очереди (см. lockOrder): проверка состояния
+// и создание отгрузки — не атомарны, и два одновременных повода создать
+// отгрузку успевали каждый.
 func (uc *OrderShipmentEnsurer) EnsureOrderShipment(ctx context.Context, id, orderName, refgoNumber string) error {
 	done := metrics.Track(trackPkg, "EnsureOrderShipment")
 	defer done()
+
+	defer uc.lockOrder(id)()
 
 	state, err := uc.client.FetchOrderShipmentState(ctx, id)
 	if err != nil {
