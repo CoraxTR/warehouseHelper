@@ -14,6 +14,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"warehouseHelper/internal/config"
 	"warehouseHelper/internal/domain"
@@ -1065,6 +1066,13 @@ func (msac *MSAPIClient) FetchDemandNewTemplate(parentctx context.Context, id st
 	}
 }
 
+// demandCreateMu — создание отгрузок идёт по одной на всё приложение. Номер
+// отгрузки задаёт МС сквозной нумерацией, и два одновременных POST по РАЗНЫМ
+// заказам МС нумерует одинаково: 22.12.2026 так появились две отгрузки с одним
+// номером (решение владельца). Очередь по заказу в EnsureOrderShipment лечит
+// только дубли внутри заказа, здесь — общий случай.
+var demandCreateMu sync.Mutex
+
 // CreateDemand — создание отгрузки (POST /entity/demand) из шаблона,
 // полученного через FetchDemandNewTemplate. Шаблон отправляется как есть.
 // Возвращает id и номер созданной отгрузки (для комментария и кнопки в МС).
@@ -1101,6 +1109,11 @@ func (msac *MSAPIClient) CreateDemand(parentctx context.Context, template json.R
 
 		return &ref, nil
 	}
+
+	// Замок берём ДО отправки и держим до ответа МС: пока предыдущая отгрузка
+	// не получила свой номер, следующая не уходит в POST.
+	demandCreateMu.Lock()
+	defer demandCreateMu.Unlock()
 
 	// БЕЗ повторов (NoRetry): POST создания отгрузки неидемпотентен. При 5xx или
 	// таймауте МС мог успеть создать demand и потерять ответ — повтор создаст
