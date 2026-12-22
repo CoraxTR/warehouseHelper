@@ -62,6 +62,21 @@ func TestAttachTrackingCodes(t *testing.T) {
 	}
 }
 
+// МС отдаёт price позиции отгрузки числом с точкой (799000.0): разбор не
+// должен падать (прод-ошибка 21.12.2026 — int64 не принял 799000.0).
+func TestDemandPositionPriceFloat(t *testing.T) {
+	var list struct {
+		Rows []MSDemandPosition `json:"rows"`
+	}
+	raw := `{"rows":[{"id":"p1","quantity":1,"price":799000.0,"vat":22,"vatEnabled":true}]}`
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		t.Fatalf("разбор позиции отгрузки: %v", err)
+	}
+	if len(list.Rows) != 1 || list.Rows[0].Price != 799000 || list.Rows[0].Vat != 22 || !list.Rows[0].VatEnabled {
+		t.Fatalf("позиция = %+v, want цена 799000 / НДС 22", list.Rows)
+	}
+}
+
 // Позиция вывода из оборота несёт НДС как в отгрузке: при нулевой цене МС сам
 // ставит «БЕЗ НДС», поэтому vat/vatEnabled уходят в теле запроса явно (без
 // omitempty — «0 и false» тоже явные значения).
