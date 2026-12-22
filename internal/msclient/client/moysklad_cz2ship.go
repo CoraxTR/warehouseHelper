@@ -46,7 +46,7 @@ func cisCodes(codes []string) []MSTrackingCode {
 type MSDemandPosition struct {
 	ID         string  `json:"id"`
 	Quantity   float64 `json:"quantity"`
-	Price      int64   `json:"price"` // копейки
+	Price      float64 `json:"price"` // копейки; МС отдаёт числом с точкой (799000.0)
 	Vat        int     `json:"vat"`
 	VatEnabled bool    `json:"vatEnabled"`
 	Assortment struct {

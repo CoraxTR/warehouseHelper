@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -275,7 +276,7 @@ func (uc *OrderShipmentEnsurer) createRetireOrders(ctx context.Context, oc cz2.O
 			ProductID:  p.ProductID,
 			Quantity:   float64(p.Qty),
 			Codes:      cs,
-			Price:      demand[p.ProductID].Price,
+			Price:      int64(math.Round(demand[p.ProductID].Price)),
 			Vat:        demand[p.ProductID].Vat,
 			VatEnabled: demand[p.ProductID].VatEnabled,
 		})

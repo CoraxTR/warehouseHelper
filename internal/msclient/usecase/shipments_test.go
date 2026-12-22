@@ -527,7 +527,7 @@ func TestEnsureOrderShipmentExistingWithoutCodes(t *testing.T) {
 
 // demandPos — позиция отгрузки: id, товар (uuid в href), количество, цена
 // (копейки) и НДС (ставка + признак; false — «БЕЗ НДС»).
-func demandPos(id, productID string, qty float64, price int64, vat int, vatEnabled bool) client.MSDemandPosition {
+func demandPos(id, productID string, qty, price float64, vat int, vatEnabled bool) client.MSDemandPosition {
 	p := client.MSDemandPosition{ID: id, Quantity: qty, Price: price, Vat: vat, VatEnabled: vatEnabled}
 	p.Assortment.Meta.Href = "https://api.moysklad.ru/api/remap/1.2/entity/product/" + productID
 
