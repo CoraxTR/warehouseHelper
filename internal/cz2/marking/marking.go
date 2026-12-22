@@ -366,6 +366,21 @@ var ruToEN = func() map[rune]rune {
 	return m
 }()
 
+// asciiKept — знаки ASCII, которые при русской раскладке пришли бы ДРУГИМИ
+// символами (их клавиши в ЙЦУКЕН дают кириллицу или знак вне GS1): «:» ← Ж,
+// «;» ← ж, «"» ← Э, «?» ← &, «,» ← ?, «.» ← ю/ю... Значит, если в строке с
+// кириллицей такие знаки всё же есть ASCII-как-есть, раскладка тут ни при чём:
+// пистолет шлёт знаки по русской таблице, и ASCII переводить нельзя — иначе
+// «?» превращается в «&» (живой скан 22.12.2026:
+// 0104660307800121215:qIAOQGG"Hb? → …Hb&), а «.» в «/».
+const asciiKept = `"&'/:;<>`
+
+// asciiIntact — знаки ASCII в строке верные (пистолет с русской таблицей):
+// в строке с кириллицей есть хоть один знак из asciiKept.
+func asciiIntact(s string) bool {
+	return strings.ContainsAny(s, asciiKept)
+}
+
 // hasCyrillic сообщает, есть ли в строке русские буквы (или «№»).
 func hasCyrillic(s string) bool {
 	for _, r := range s {
@@ -380,13 +395,23 @@ func hasCyrillic(s string) bool {
 // FixLayout возвращает строку, переведённую из русской раскладки обратно в
 // латинскую, если в ней была кириллица. Строки без кириллицы не трогаем: ввод
 // в EN-раскладке и так правильный.
+//
+// Знаки ASCII переводим только когда раскладка «съела» и их (в строке нет ни
+// одного знака из asciiKept): иначе «?» уходит в «&» — пистолет с русской
+// таблицей отдаёт «?» и «:» как есть, и перевод по позициям клавиш портит КМ.
 func FixLayout(s string) (string, bool) {
 	if !hasCyrillic(s) {
 		return s, false
 	}
+	keepASCII := asciiIntact(s)
 	var b strings.Builder
 	changed := false
 	for _, r := range s {
+		if keepASCII && r < 0x7f {
+			b.WriteRune(r)
+
+			continue
+		}
 		if e, ok := ruToEN[r]; ok {
 			b.WriteRune(e)
 			if e != r {

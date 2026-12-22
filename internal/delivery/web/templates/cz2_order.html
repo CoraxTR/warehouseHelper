@@ -102,9 +102,17 @@
                 if (!/[а-яА-ЯёЁ№]/.test(s)) {
                     return s;
                 }
+                // Если в строке с кириллицей знак ASCII остался собой (":", ";",
+                // "?", ...), пистолет шлёт знаки по русской таблице: ASCII не
+                // переводим, иначе «?» уходит в «&» (скан 22.12.2026).
+                var keepASCII = /["&'\/:;<>]/.test(s);
                 var out = "";
                 for (var i = 0; i < s.length; i++) {
                     var ch = s.charAt(i);
+                    if (keepASCII && ch.charCodeAt(0) < 0x7f) {
+                        out += ch;
+                        continue;
+                    }
                     out += map.hasOwnProperty(ch) ? map[ch] : ch;
                 }
                 return out;
@@ -129,7 +137,11 @@
                 firstEmpty.select();
             }
             for (var i = 0; i < inputs.length; i++) {
-                inputs[i].addEventListener('input', function () {
+                // Перевод — не на каждый знак: пистолет шлёт код посимвольно, и
+                // перевод «на лету» прогонял одни и те же знаки повторно
+                // («,» → «?» → «&» на старом скане US-раскладки). Переводим
+                // строку целиком — при уходе из поля и перед отправкой формы.
+                inputs[i].addEventListener('change', function () {
                     var fixed = fixLayout(this.value);
                     if (fixed !== this.value) {
                         this.value = fixed;
@@ -156,10 +168,14 @@
                 form.addEventListener('submit', function (e) {
                     var list = codes();
                     for (var i = 0; i < list.length; i++) {
-                        if (!list[i].value.replace(/\s/g, '')) {
+                        // Enter отправляет форму без ухода из поля — переводим здесь.
+                        list[i].value = fixLayout(list[i].value);
+                    }
+                    for (var j = 0; j < list.length; j++) {
+                        if (!list[j].value.replace(/\s/g, '')) {
                             e.preventDefault();
-                            alert('Не отсканирован код в строке ' + (i + 1));
-                            list[i].focus();
+                            alert('Не отсканирован код в строке ' + (j + 1));
+                            list[j].focus();
                             return false;
                         }
                     }

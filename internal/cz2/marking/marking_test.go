@@ -198,3 +198,50 @@ func TestCIS(t *testing.T) {
 		}
 	}
 }
+
+// Скан 22.12.2026: пистолет отдаёт знаки по русской таблице — кириллица в
+// буквах, а «:» и «?» как есть. Раньше «?» в конце уходил в «&» (перевод по
+// позициям клавиш применялся и к ASCII), и КМ переставал совпадать с этикеткой.
+func TestFixLayoutKeepsASCIIWhenKeyboardTableIsRussian(t *testing.T) {
+	in := "0104660307800121215:йШФЩЙППЭРи?"
+	want := "0104660307800121215:qIAOQGG\"Hb?"
+	out, changed := FixLayout(in)
+	if !changed || out != want {
+		t.Fatalf("FixLayout(%q) = %q (%v), ждали %q", in, out, changed, want)
+	}
+
+	// Точка при таких знаках тоже остаётся точкой, а не «/».
+	out, _ = FixLayout("01Ж6:п.и?")
+	if out != "01:6:g.b?" {
+		t.Fatalf("FixLayout с точкой = %q, ждали %q", out, "01:6:g.b?")
+	}
+}
+
+// КМ с «&» и «<» в серийнике (живой пример 22.12.2026): оба знака допустимы
+// GS1, и оба раскладки касаются по-разному — «&» в US-раскладке под RU даёт
+// «?», а «<» — «Б». Проверяем, что обратный перевод возвращает исходник в обоих
+// режимах пистолета (US-раскладка под RU и пистолет с русской таблицей).
+func TestFixLayoutKeepsAmpersandAndAngle(t *testing.T) {
+	const want = "01046603078001212159XZcs4&r<hc8"
+	tests := []struct {
+		name string
+		in   string
+	}{
+		// Пистолет в US-раскладке, ОС в RU: «&» → «?», «<» → «Б».
+		{"us-pod-ru", "01046603078001212159ЧЯсы4?кБрс8"},
+		// Пистолет с русской таблицей: знаки пришли собой, кириллица — в буквах.
+		{"russkaya-tablica", "01046603078001212159ЧЯсы4&к<рс8"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out, changed := FixLayout(tc.in)
+			if !changed || out != want {
+				t.Fatalf("FixLayout(%q) = %q (%v), ждали %q", tc.in, out, changed, want)
+			}
+		})
+	}
+	// А сам КМ без кириллицы не трогаем вовсе.
+	if out, changed := FixLayout(want); changed || out != want {
+		t.Fatalf("чистый КМ изменился: %q (%v)", out, changed)
+	}
+}
