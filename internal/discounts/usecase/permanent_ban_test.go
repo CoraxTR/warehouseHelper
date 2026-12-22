@@ -59,6 +59,8 @@ func TestDesiredPermanentUnderBan(t *testing.T) {
 			t.Errorf("%s: процент %d, want nil", w.name, *pct)
 		case w.pct != nil && (pct == nil || *pct != *w.pct):
 			t.Errorf("%s: процент %v, want %d", w.name, pct, *w.pct)
+		default:
+			// Процент совпал (в том числе оба nil) — проверено.
 		}
 	}
 }
@@ -146,7 +148,7 @@ func TestEffectiveDiscountPermanentFloor(t *testing.T) {
 func TestRecalcSurplusWritesPermanentUnderBan(t *testing.T) {
 	now := recalcNow(1)
 	h := newRecalcHarness(now, lotInput("p1", "Вырезка Прайм", day(10), 25,
-		manualInput(0), permanentInput(5, now.AddDate(0, 0, 30))))
+		manualInput(0), permanentInput(7, now.AddDate(0, 0, 30))))
 
 	if err := h.uc.RecalcSurplus(context.Background(), now); err != nil {
 		t.Fatalf("RecalcSurplus: %v", err)
@@ -157,8 +159,8 @@ func TestRecalcSurplusWritesPermanentUnderBan(t *testing.T) {
 		t.Fatalf("батчи правок: %+v", batches)
 	}
 	w := batches[0][0]
-	if w.General == nil || *w.General != 5 {
-		t.Fatalf("general правки %v, want 5", w.General)
+	if w.General == nil || *w.General != 7 {
+		t.Fatalf("general правки %v, want 7", w.General)
 	}
 	if w.GeneralOwner != discounts.OwnerPermanent.String() {
 		t.Errorf("владелец %q, want permanent", w.GeneralOwner)
@@ -170,7 +172,7 @@ func TestRecalcSurplusWritesPermanentUnderBan(t *testing.T) {
 func TestStandingDigestPermanentUnderBan(t *testing.T) {
 	now := recalcNow(1)
 	h := newRecalcHarness(now,
-		lotInput("p1", "Товар", day(10), 5, manualInput(0), permanentInput(5, now.AddDate(0, 0, 30))),
+		lotInput("p1", "Товар", day(10), 5, manualInput(0), permanentInput(9, now.AddDate(0, 0, 30))),
 		lotInput("p1", "Товар", day(20), 5),
 	)
 
@@ -183,8 +185,8 @@ func TestStandingDigestPermanentUnderBan(t *testing.T) {
 		t.Fatalf("актуальных строк %d, want 1 (постоянная под запретом): %+v", len(d.Discounts), d.Discounts)
 	}
 	r := d.Discounts[0]
-	if r.Percent != 5 || r.Source != discounts.SourcePermanent || !r.Permanent {
-		t.Errorf("строка отчёта %+v, want 5 %% постоянная", r)
+	if r.Percent != 9 || r.Source != discounts.SourcePermanent || !r.Permanent {
+		t.Errorf("строка отчёта %+v, want 9 %% постоянная", r)
 	}
 }
 
@@ -193,8 +195,8 @@ func TestStandingDigestPermanentUnderBan(t *testing.T) {
 func TestSurplusLotsBanKeepsOnlyPermanent(t *testing.T) {
 	now := recalcNow(1)
 	h := newRecalcHarness(now,
-		lotInput("p1", "Товар", day(10), 100, manualInput(0), permanentInput(5, now.AddDate(0, 0, 30))),
-		lotInput("p1", "Товар", day(20), 100, permanentInput(5, now.AddDate(0, 0, 30))),
+		lotInput("p1", "Товар", day(10), 100, manualInput(0), permanentInput(12, now.AddDate(0, 0, 30))),
+		lotInput("p1", "Товар", day(20), 100, permanentInput(12, now.AddDate(0, 0, 30))),
 	)
 	h.turnover("p1", 1)
 
@@ -206,8 +208,8 @@ func TestSurplusLotsBanKeepsOnlyPermanent(t *testing.T) {
 		t.Fatal("избытков нет — фикстура не дала избытка")
 	}
 	for _, l := range lots {
-		if l.Site == nil || *l.Site != 5 {
-			t.Errorf("пара %s: скидка сайта %v, want 5 (постоянная)", l.BestBefore.Format(time.DateOnly), l.Site)
+		if l.Site == nil || *l.Site != 12 {
+			t.Errorf("пара %s: скидка сайта %v, want 12 (постоянная)", l.BestBefore.Format(time.DateOnly), l.Site)
 		}
 	}
 }
