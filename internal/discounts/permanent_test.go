@@ -24,7 +24,8 @@ func TestResolvePermanent(t *testing.T) {
 		{"равенство — постоянная", nil, new(int16(20)), new(int16(20)), nil, new(int16(20)), SourcePermanent},
 		{"избыток глубже постоянной", nil, new(int16(10)), nil, new(int16(10)), new(int16(10)), SourcePermanent},
 		{"ручная главнее постоянной", new(int16(5)), new(int16(30)), nil, nil, new(int16(5)), SourceManual},
-		{"ручная 0 — бан", new(int16(0)), new(int16(30)), new(int16(20)), nil, new(int16(0)), SourceManual},
+		{"ручная 0 (запрет движка) — постоянная остаётся", new(int16(0)), new(int16(30)), new(int16(20)), nil, new(int16(30)), SourcePermanent},
+		{"ручная 0 без постоянной — 0 %", new(int16(0)), nil, new(int16(20)), new(int16(10)), new(int16(0)), SourceManual},
 		{"постоянной нет — как раньше", nil, nil, new(int16(20)), new(int16(10)), new(int16(20)), SourceExpiry},
 	}
 	for _, tc := range tests {

@@ -107,22 +107,29 @@ type PairState struct {
 // Desired — какой источник должен победить по кандидатам дня (приоритет
 // ручная → срок → избыток). nil — ни один источник скидку не даёт.
 // Замороженная ручным нулём пара даёт (0, SourceManual): скидки-значения нет,
-// но источник есть — это «скидка 0 %», а не «скидки нет» (см. Frozen).
+// но источник есть — это «скидка 0 %», а не «скидки нет» (см. Frozen); при
+// действующей постоянной скидке поставщика вместо нуля побеждает она.
 func (p PairState) Desired() (*int16, discounts.Source) {
 	if p.BlockedByGeneralZero && p.Manual == nil {
-		// Каскадный запрет менеджера: скидки по паре быть не должно, ни один
-		// источник не победитель (скидка снимается — см. banWrites).
-		return nil, discounts.SourceNone
+		// Каскадный запрет менеджера гасит движок (ступень по сроку, избыток):
+		// по паре остаётся только постоянная скидка поставщика — пол канала,
+		// который запрет не снимает (решение владельца 22.12.2026).
+		return discounts.Resolve(nil, p.Permanent, nil, nil)
 	}
 	return discounts.Resolve(p.Manual, p.Permanent, p.Expiry, p.Surplus)
 }
 
 // Frozen — пара заморожена ручным нулём: ручная скидка задана и равна 0
-// («скидка 0 %», решение владельца, сентябрь 2026). Движок такую пару не
-// трогает вовсе: plain не пишет, уведомлений «пора X %» не шлёт, в план
+// («скидка 0 %», решение владельца, сентябрь 2026) либо пара накрыта каскадным
+// запретом менеджера. ДВИЖОК такую пару не трогает вовсе: ни ступени по сроку,
+// ни избытка, plain не поднимает, уведомлений «пора X %» не шлёт, в план
 // ТГ-слота и дайджест не берёт (см. expiryWrites/surplusWrites/activeLocked/
 // slotEligible). Ручная > 0 работает как раньше: значение держит ручная,
 // автомат может поднимать только plain-колонку выше неё.
+//
+// Постоянная скидка поставщика — не движок: она остаётся полом канала и под
+// запретом (решение владельца 22.12.2026), поэтому её записи смотрят на
+// floorKept и zeroManual, а не на Frozen.
 func (p PairState) Frozen() bool {
 	return p.BlockedByGeneralZero || zeroManual(p.Manual)
 }
@@ -138,6 +145,18 @@ func (p PairState) TelegramBanned() bool {
 // zeroManual — ручная скидка задана нулём: «0 %», а не «скидки нет».
 func zeroManual(v *int16) bool {
 	return v != nil && *v == 0
+}
+
+// floorKept — постоянная скидка поставщика действует на паре и переживает
+// запрет движка: ручной ноль её не отменяет (ноль — запрет расчёта, а не отказ
+// от скидки поставщика), остаток у пары есть, ручная > 0 значение не держит
+// (решение владельца 22.12.2026).
+func (p PairState) floorKept() bool {
+	if p.Permanent == nil || *p.Permanent <= 0 || p.Qty <= 0 {
+		return false
+	}
+
+	return p.Manual == nil || *p.Manual == 0
 }
 
 // banThresholds — пороги каскадных запретов по товару: самый близкий срок среди
@@ -334,6 +353,11 @@ func (p PairState) appliedValue() (*int16, discounts.Source) {
 	if percent == nil {
 		return nil, discounts.SourceNone
 	}
+	// Ручной ноль — запрет движка, а стоящее значение пары — постоянная скидка
+	// поставщика: метка строки постоянная, а не ручная (22.12.2026).
+	if zeroManual(p.Manual) && p.GeneralOwner == discounts.OwnerPermanent {
+		return percent, discounts.SourcePermanent
+	}
 	if manualDiscount(p.Manual) != nil {
 		return percent, discounts.SourceManual
 	}
@@ -368,7 +392,7 @@ func (p PairState) telegramValue() *int16 {
 	if p.TelegramBanned() {
 		return nil // ручной ноль ТГ — «в ТГ не идём», а не скидка 0 %
 	}
-	return effectiveDiscount(p.TelegramManual, p.TelegramPlain)
+	return effectiveDiscount(p.TelegramManual, p.TelegramPlain, discounts.OwnerNone)
 }
 
 // telegramAboveSite — скидка живёт в ТГ-колонке: её значение (ручная в ТГ
@@ -515,7 +539,7 @@ func evaluatePair(in discounts.Input, cumQty int64, rates map[string]float64, da
 		HasRate:        hasRate,
 		Manual:         manualDiscount(in.GeneralManual),
 		Permanent:      in.PermanentActive(day),
-		Applied:        effectiveDiscount(in.GeneralManual, in.GeneralPlain),
+		Applied:        effectiveDiscount(in.GeneralManual, in.GeneralPlain, discounts.ParseOwner(in.GeneralOwner)),
 		AppliedPlain:   positiveDiscount(in.GeneralPlain),
 		SourceRaw:      in.DiscountSource,
 		GeneralOwner:   discounts.ParseOwner(in.GeneralOwner),
@@ -580,12 +604,17 @@ func orderProducts(inputs []discounts.Input) []string {
 }
 
 // effectiveDiscount — эффективная скидка канала: ручная перекрывает plain
-// КАК ЕСТЬ, включая заданный ноль («0 %», пара заморожена). plain применяется,
-// только если ручной нет; легаси-ноль в plain-колонке значит «скидки нет»
-// (движок туда нулей не пишет). Решение владельца, сентябрь 2026 (было
-// «0 = NULL» для обеих колонок, 14.09.2026).
-func effectiveDiscount(manual, plain *int16) *int16 {
+// КАК ЕСТЬ, включая заданный ноль («0 %», пара заморожена). Исключение —
+// постоянная скидка поставщика: ручной ноль это запрет движка, а не отказ от
+// скидки поставщика, поэтому значение с владельцем permanent он не перекрывает
+// (решение владельца 22.12.2026). plain применяется, только если ручной нет;
+// легаси-ноль в plain-колонке значит «скидки нет» (движок туда нулей не пишет).
+// Решение владельца, сентябрь 2026 (было «0 = NULL» для обеих колонок, 14.09.2026).
+func effectiveDiscount(manual, plain *int16, owner discounts.Owner) *int16 {
 	if v := manualDiscount(manual); v != nil {
+		if *v == 0 && owner == discounts.OwnerPermanent {
+			return positiveDiscount(plain)
+		}
 		return v
 	}
 	return positiveDiscount(plain)

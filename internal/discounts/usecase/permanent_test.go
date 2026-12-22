@@ -84,11 +84,15 @@ func TestPermanentWrites(t *testing.T) {
 		}
 	})
 
-	t.Run("ручной 0 (бан) — пара не трогается", func(t *testing.T) {
+	t.Run("ручной 0 (запрет движка) — постоянная ставится", func(t *testing.T) {
 		p := pairPermanent(bb, 5, new(int16(15)))
 		p.Manual = new(int16(0))
-		if w := permanentWrites([]PairState{p}, nil); len(w) != 0 {
-			t.Fatalf("забаненная пара получила скидку: %+v", w)
+		w := permanentWrites([]PairState{p}, nil)
+		if len(w) != 1 || w[0].General == nil || *w[0].General != 15 {
+			t.Fatalf("пара с ручным нулём не получила постоянную: %+v", w)
+		}
+		if w[0].GeneralOwner != discounts.OwnerPermanent.String() {
+			t.Errorf("владелец %q, want permanent", w[0].GeneralOwner)
 		}
 	})
 }

@@ -648,10 +648,18 @@ func hasEscalation(pairs []PairState) bool {
 // запрета, обязана уйти с сайта — единственное место, где автоматика снимает
 // своё значение: это не понижение расчёта, а исполнение запрета человека.
 // Колонку ТГ ведёт ТГ-день: её значение отдаём как есть.
+//
+// Постоянная скидка поставщика запретом не снимается (решение владельца
+// 22.12.2026): она не движок, а факт карточки. Её значение и снятие истёкшей
+// доводит permanentWrites, поэтому пары с постоянной здесь пропускаем — иначе
+// на одну пару вышло бы две правки.
 func banWrites(pairs []PairState) []discounts.DiscountWrite {
 	writes := make([]discounts.DiscountWrite, 0, len(pairs))
 	for _, p := range pairs {
 		if !p.Frozen() || p.AppliedPlain == nil {
+			continue
+		}
+		if p.GeneralOwner == discounts.OwnerPermanent || p.floorKept() {
 			continue
 		}
 		writes = append(writes, discounts.DiscountWrite{
@@ -689,11 +697,18 @@ func telegramBanWrites(pairs []PairState) []discounts.DiscountWrite {
 // лестницы/избытка.
 //
 // Только вверх: если в проходе уже поставлена более глубокая ступень или стоит
-// ручная, значение не трогаем (ручная задана — effective важнее, а понижать
+// ручная > 0, значение не трогаем (ручная задана — effective важнее, а понижать
 // автоматика не умеет в принципе). Снятие — по владельцу permanent: дата
 // вышла, карточку очистили или остатка нет (скидка без остатка не
 // показывается: правила «нет в наличии — нет в скидках»). Чужое значение не
 // трогаем никогда.
+//
+// Запрет движка (ручная 0 в колонке сайта и каскад от неё) постоянную НЕ снимает
+// (решение владельца 22.12.2026): она пол канала и на паре с нулём, и на
+// накрытых сроках. Поэтому Frozen здесь не общий фильтр, а ручная > 0 —
+// единственное исключение, и стоячее движковое значение под запретом в счёт не
+// идёт (его снимает banWrites, см. floorTop): постоянная ставится как на пустое
+// место.
 func permanentWrites(pairs []PairState, already []discounts.DiscountWrite) []discounts.DiscountWrite {
 	type state struct {
 		top     int16 // максимальное значение, уже поставленное в этом проходе
@@ -712,13 +727,13 @@ func permanentWrites(pairs []PairState, already []discounts.DiscountWrite) []dis
 
 	writes := make([]discounts.DiscountWrite, 0, len(pairs))
 	for _, p := range pairs {
-		if p.Frozen() {
-			continue // ручная 0 % — пара заморожена, значение снимет banWrites
+		if p.Manual != nil && *p.Manual > 0 {
+			continue // ручная скидка держит значение: постоянная её не перекрывает
 		}
 		st := seen[p.Key]
 		if p.Permanent != nil && p.Qty > 0 {
-			if st.top >= *p.Permanent || appliedTop(p) >= *p.Permanent {
-				continue // уже стоит не меньше: ручная или ступень глубже
+			if st.top >= *p.Permanent || floorTop(p) >= *p.Permanent {
+				continue // уже стоит не меньше: ступень глубже или та же постоянная
 			}
 			writes = append(writes, discounts.DiscountWrite{
 				ProductID:  p.ProductID,
@@ -746,6 +761,18 @@ func permanentWrites(pairs []PairState, already []discounts.DiscountWrite) []dis
 	}
 
 	return writes
+}
+
+// floorTop — верхняя граница стоящего значения для решения «писать ли
+// постоянную»: под запретом движка стоячее движковое значение снимается
+// (banWrites), поэтому в счёт не идёт — постоянная ставится как на пустое место.
+// Своё значение постоянной считается всегда: оно и есть пол.
+func floorTop(p PairState) int16 {
+	if p.Frozen() && p.GeneralOwner != discounts.OwnerPermanent {
+		return 0
+	}
+
+	return appliedTop(p)
 }
 
 // freshTurnover — свежий оборот по товарам, где решение может уйти: события
@@ -899,12 +926,14 @@ func (uc *UseCase) applyWrites(step string, pairs []PairState, writes []discount
 			continue
 		}
 		pairs[i].AppliedPlain = copyDiscount(w.General)
-		pairs[i].Applied = effectiveDiscount(pairs[i].Manual, w.General)
-		pairs[i].SourceRaw = w.Source
 		// Владельцы значений — часть состояния пары: следующие шаги того же тика
-		// и снапшот реестра должны видеть, чьё значение стоит.
+		// и снапшот реестра должны видеть, чьё значение стоит. Ставятся ДО
+		// эффективной скидки: от владельца зависит, перекрывает ли ручной ноль
+		// постоянную поставщика (22.12.2026).
 		pairs[i].GeneralOwner = discounts.ParseOwner(w.GeneralOwner)
 		pairs[i].TelegramOwner = discounts.ParseOwner(w.TelegramOwner)
+		pairs[i].Applied = effectiveDiscount(pairs[i].Manual, w.General, pairs[i].GeneralOwner)
+		pairs[i].SourceRaw = w.Source
 		// План ТГ-колонки — часть состояния пары: по нему строка помечается
 		// каналом (ТГ) в сообщении складу, а 16:00 берёт его же целью подъёма.
 		pairs[i].TelegramPlain = copyDiscount(w.Telegram)

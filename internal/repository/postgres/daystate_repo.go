@@ -181,11 +181,18 @@ func (pg *PGClient) SnapshotDone(ctx context.Context, date time.Time) (bool, err
 // товара с годностью не раньше ban_from (самый близкий срок среди пар с ручной 0)
 // в скидку дня дают 0. Ноль в ТГ-колонке — запрет только попадания в ТГ, скидку
 // дня он не гасит (решение владельца 10.11.2026).
+//
+// Исключение — постоянная скидка поставщика (решение владельца 22.12.2026):
+// запрет гасит движок, а значение с владельцем permanent (оно и на паре с нулём,
+// и на накрытых сроках стоит в discount_general) остаётся скидкой дня; нет
+// постоянной — под запретом 0 %, как раньше.
 func (pg *PGClient) SnapshotInsert(ctx context.Context, date time.Time) error {
 	if _, err := pg.Pool.Exec(ctx, `
         WITH lots AS (
             SELECT product_id, qty, best_before,
                    COALESCE(discount_general_manual, NULLIF(discount_general, 0)) AS eff,
+                   CASE WHEN discount_general_owner = 'permanent'
+                        THEN NULLIF(discount_general, 0) END AS perm_floor,
                    MIN(best_before) FILTER (
                        WHERE discount_general_manual = 0
                    ) OVER (PARTITION BY product_id) AS ban_from
@@ -194,8 +201,10 @@ func (pg *PGClient) SnapshotInsert(ctx context.Context, date time.Time) error {
         INSERT INTO product_day_state (product_id, date, in_stock, discount_start, discount)
         SELECT product_id, $1::date,
                BOOL_OR(qty > 0),
-               MAX(CASE WHEN ban_from IS NOT NULL AND best_before >= ban_from THEN 0 ELSE eff END),
-               MAX(CASE WHEN ban_from IS NOT NULL AND best_before >= ban_from THEN 0 ELSE eff END)
+               MAX(CASE WHEN ban_from IS NOT NULL AND best_before >= ban_from
+                        THEN COALESCE(perm_floor, 0) ELSE eff END),
+               MAX(CASE WHEN ban_from IS NOT NULL AND best_before >= ban_from
+                        THEN COALESCE(perm_floor, 0) ELSE eff END)
         FROM lots
         GROUP BY product_id
         ON CONFLICT (product_id, date) DO UPDATE
@@ -214,6 +223,11 @@ func (pg *PGClient) SnapshotInsert(ctx context.Context, date time.Time) error {
 // (в том числе 0 — «скидка 0 %», пара заморожена) перекрывает «просто» как
 // есть, а ноль в plain-колонке значит «скидки нет» (решение владельца,
 // сентябрь 2026 — было «0 = NULL» для обеих колонок, 14.09.2026).
+//
+// Под каскадным запретом (ручная 0 на ближнем сроке) эффективная = 0 %, но
+// постоянная скидка поставщика (владелец значения permanent) запретом не
+// снимается и остаётся скидкой дня — и на паре с нулём, и на накрытых сроках
+// (решение владельца 22.12.2026).
 func (pg *PGClient) LotsSnapshot(ctx context.Context, productID string) ([]daystate.LotState, error) {
 	rows, err := pg.Pool.Query(ctx, `
         WITH ban AS (
@@ -223,7 +237,12 @@ func (pg *PGClient) LotsSnapshot(ctx context.Context, productID string) ([]dayst
               AND discount_general_manual = 0
         )
         SELECT ps.qty,
-               CASE WHEN b.ban_from IS NOT NULL AND ps.best_before >= b.ban_from THEN 0
+               CASE WHEN b.ban_from IS NOT NULL AND ps.best_before >= b.ban_from
+                    THEN CASE WHEN ps.discount_general_owner = 'permanent'
+                              THEN NULLIF(ps.discount_general, 0) ELSE 0 END
+                    WHEN ps.discount_general_manual = 0
+                         AND ps.discount_general_owner = 'permanent'
+                    THEN NULLIF(ps.discount_general, 0)
                     ELSE COALESCE(ps.discount_general_manual, NULLIF(ps.discount_general, 0)) END
         FROM product_stock ps
         CROSS JOIN ban b
