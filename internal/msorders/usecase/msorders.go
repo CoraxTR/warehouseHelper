@@ -61,6 +61,9 @@ type UseCase struct {
 	journal PickingJournal
 	// chat — шов отправки ответа на команду /sroki в чат отправителя.
 	chat ChatSender
+	// common — шов отметки «{номер заказа} +» в общий чат после успешного
+	// подбора (обе точки входа: «Подобрать заказ» и «В заказ нужно отложить»).
+	common CommonNotifier
 	// retention — срок хранения журнала (ретеншен по дате последней записи):
 	// номер заказа повторяется каждый год, старые строки удаляются фоновой
 	// задачей. Ноль — ретеншен не задан, строки не чистятся.
@@ -87,6 +90,12 @@ func (uc *UseCase) SetPickingJournal(j PickingJournal) {
 // Ставится при сборке (di.go); без него команда отвечает только в лог.
 func (uc *UseCase) SetChatSender(s ChatSender) {
 	uc.chat = s
+}
+
+// SetCommonNotifier — шов отметки «{номер заказа} +» в общий чат после
+// успешного подбора. Ставится при сборке (di.go); без него отметка молчит.
+func (uc *UseCase) SetCommonNotifier(n CommonNotifier) {
+	uc.common = n
 }
 
 // SetShelfLifeRetention — срок хранения журнала подбора (из конфига, env

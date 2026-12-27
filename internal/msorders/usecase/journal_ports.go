@@ -44,3 +44,12 @@ type PickingJournal interface {
 type ChatSender interface {
 	SendDetails(ctx context.Context, chatID int64, text string) error
 }
+
+// CommonNotifier — шов короткой отметки в общий чат (Telegram,
+// TG_COMMON_CHAT_ID): «{номер заказа} +» на каждый успешный подбор заказа —
+// и через «Подобрать заказ», и через «В заказ нужно отложить» (это одна и та
+// же страница заказа и одна отправка подбора). Реализует *telegram.Notifier
+// (метод NotifyCommon), связка — app/di.go.
+type CommonNotifier interface {
+	NotifyCommon(ctx context.Context, text string) error
+}
