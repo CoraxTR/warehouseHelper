@@ -136,6 +136,50 @@ func (h *Handler) MSOrderSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// MSOrderPickedMessage — POST /ms/orders/{id}/picked-message: сообщение к
+// подбору в общий чат (диалог «Сообщение к подбору» после успешного
+// «Отправить в МС»). Тело — JSON {kind, text}: kind = plus («{номер} +»),
+// text («{номер} + {текст}»), soputka («{номер}: зарезервирована сопутка»).
+// 200 — отправлено; 400 — неизвестный вид или пустой текст; 502 — МС не отдал
+// заказ; 500 — внутренняя ошибка.
+func (h *Handler) MSOrderPickedMessage(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		http.Error(w, "не указан id заказа", http.StatusBadRequest)
+
+		return
+	}
+
+	var req struct {
+		Kind string `json:"kind"`
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "не удалось разобрать запрос", http.StatusBadRequest)
+
+		return
+	}
+
+	err := h.msOrdersUC.SendPickedMessage(r.Context(), id, msordersuc.PickedMessageKind(req.Kind), req.Text)
+	if err != nil {
+		slog.Info("ms order picked message", "id", id, "kind", req.Kind, "err", err)
+		var apiErr *client.MSAPIError
+		switch {
+		case errors.Is(err, msordersuc.ErrPickedMessageKind),
+			errors.Is(err, msordersuc.ErrPickedMessageEmptyText):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.As(err, &apiErr):
+			http.Error(w, "МойСклад не отдал заказ: "+apiErr.Error(), http.StatusBadGateway)
+		default:
+			http.Error(w, "не удалось отправить сообщение к подбору", http.StatusInternalServerError)
+		}
+
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
 // MSOrderSubmitManual — POST /ms/orders/{id}/submit-manual: ручное подтверждение
 // подбора (оператор вводит вес/количество строки вместо сканирования кусков).
 // Заказ обновляется (quantity = reserve = введённое значение + статус «Вес
