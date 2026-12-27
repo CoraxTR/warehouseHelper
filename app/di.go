@@ -655,6 +655,8 @@ func (d *DIContainer) MSOrdersUC() *mordersuc.UseCase {
 		// (TelegramNotifier.SendDetails), ретеншен журнала — из конфига.
 		d.msOrdersUC.SetPickingJournal(d.OrdersRepository())
 		d.msOrdersUC.SetChatSender(d.TelegramNotifier())
+		// Отметка «{номер заказа} +» в общий чат после успешного подбора.
+		d.msOrdersUC.SetCommonNotifier(d.TelegramNotifier())
 		d.msOrdersUC.SetShelfLifeRetention(d.Config().PickingRetention)
 	}
 
