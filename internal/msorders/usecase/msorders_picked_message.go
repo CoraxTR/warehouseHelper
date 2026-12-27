@@ -91,9 +91,11 @@ func pickedMessageText(orderName string, kind PickedMessageKind, text string) st
 		return orderName + ": " + pickedSoputkaText
 	case PickedMessagePlus:
 		return orderName + " +"
-	default:
-		return orderName + " +"
 	}
+
+	// Неизвестный вид сюда не доходит (проверен в SendPickedMessage) — но
+	// возвращаем «+»: сообщение в чат лучше пустого ответа.
+	return orderName + " +"
 }
 
 // normalizePickedText — текст к сообщению: переводы строк и табы схлопываются
