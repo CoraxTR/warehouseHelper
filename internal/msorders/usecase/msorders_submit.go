@@ -144,21 +144,6 @@ func (uc *UseCase) weightStateFor(order *client.MSOrder) string {
 	return uc.weightStateID
 }
 
-// notifyPicked — короткая отметка «{номер заказа} +» в общий чат (решение
-// владельца 27.12.2026). Уходит ТОЛЬКО после того, как заказ принят МС, и на
-// ЛЮБОЙ успешный подбор: даже если сканов не было и все активные строки ушли
-// заглушками 0,0001 — плюс всё равно ставится. Ручное подтверждение веса
-// (SubmitManual) не плюсуется — это не подбор. Сбой отправки подбор не валит:
-// заказ в МС уже обновлён.
-func (uc *UseCase) notifyPicked(ctx context.Context, orderName string) {
-	if uc.common == nil || orderName == "" {
-		return
-	}
-	if err := uc.common.NotifyCommon(ctx, orderName+" +"); err != nil {
-		slog.Error(fmt.Sprintf("msorders: notify common about order %s: %v", orderName, err))
-	}
-}
-
 // Submit отправляет подбор в МС: читает заказ заново, пересобирает positions
 // по набранным сканам, PUT-ит заказ, при 200 — списывает сроки (PickStock).
 func (uc *UseCase) Submit(ctx context.Context, id string, req SubmitRequest) (SubmitResult, error) {
@@ -198,9 +183,9 @@ func (uc *UseCase) Submit(ctx context.Context, id string, req SubmitRequest) (Su
 		return SubmitResult{}, fmt.Errorf("update order %s: %w", id, err)
 	}
 
-	// Отметка в общий чат — только после того, как МС принял заказ (решение
-	// владельца 27.12.2026).
-	uc.notifyPicked(ctx, order.Name)
+	// Сообщение к подбору в общий чат уходит НЕ отсюда: после успешного
+	// подбора страница открывает диалог «Сообщение к подбору», и текст шлёт
+	// SendPickedMessage по нажатой кнопке (решение владельца 27.12.2026).
 
 	res := SubmitResult{}
 	// Журнал сроков — до шва остатков: даты подобранных единиц не зависят от

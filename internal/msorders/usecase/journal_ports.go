@@ -46,9 +46,9 @@ type ChatSender interface {
 }
 
 // CommonNotifier — шов короткой отметки в общий чат (Telegram,
-// TG_COMMON_CHAT_ID): «{номер заказа} +» на каждый успешный подбор заказа —
-// и через «Подобрать заказ», и через «В заказ нужно отложить» (это одна и та
-// же страница заказа и одна отправка подбора). Реализует *telegram.Notifier
+// TG_COMMON_CHAT_ID): сообщение к подбору по кнопке диалога «Сообщение к
+// подбору» — «{номер заказа} +», «{номер} + {текст}» или «{номер}:
+// зарезервирована сопутка» (SendPickedMessage). Реализует *telegram.Notifier
 // (метод NotifyCommon), связка — app/di.go.
 type CommonNotifier interface {
 	NotifyCommon(ctx context.Context, text string) error

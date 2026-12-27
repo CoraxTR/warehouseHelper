@@ -103,6 +103,8 @@ func NewRouter(h *Handler) *http.ServeMux {
 	// Отправка подбора в МС (итерация 3): сервер пересобирает positions из кэша
 	// страницы и PUT-ит заказ; 200 — смена локации на /ms/orders/pick на клиенте.
 	mux.HandleFunc("POST /ms/orders/{id}/submit", h.MSOrderSubmit)
+	// Сообщение к подбору в общий чат (диалог после успешного «Отправить в МС»).
+	mux.HandleFunc("POST /ms/orders/{id}/picked-message", h.MSOrderPickedMessage)
 	// Ручное подтверждение подбора: оператор вводит вес/количество строки
 	// вместо сканов (qty = reserve = введённое), сроки не списываются —
 	// складу уходит уведомление о пересчёте остатков.

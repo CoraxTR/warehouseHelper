@@ -182,6 +182,25 @@ html.day .mark--done { color: #1A7F37; }
     <button type="button" id="submit-btn" class="resync-btn">Отправить в МС</button>
     <button type="button" id="manual-btn" class="resync-btn">Подтвердить вручную</button>
     <p><a class="back" href="/ms/orders/pick">← К поиску заказов</a></p>
+
+    <!-- Диалог «Сообщение к подбору»: открывается после того, как МС принял
+         подбор. Кнопки шлют отметку в общий чат; «Закрыть» — уйти молча.
+         Без нажатия кнопки сообщение не уходит. -->
+    <div id="picked-overlay" class="overlay hidden">
+        <div class="modal" id="picked-box" tabindex="-1">
+            <div class="modal-title">Сообщение к подбору</div>
+            <div id="picked-warn" class="modal-hint" style="display:none;"></div>
+            <input type="text" id="picked-text" style="width:100%;" autocomplete="off"
+                   placeholder="Текст сообщения">
+            <div id="picked-error" class="error" style="display:none;"></div>
+            <div class="modal-actions">
+                <button type="button" id="picked-plus">Отправить</button>
+                <button type="button" id="picked-with-text" disabled>Отправить с сообщением</button>
+                <button type="button" id="picked-soputka">Отправить сопутку</button>
+                <button type="button" id="picked-close" class="btn-secondary">Закрыть</button>
+            </div>
+        </div>
+    </div>
     {{end}}
 
     <script>
@@ -1501,10 +1520,10 @@ html.day .mark--done { color: #1A7F37; }
                             // заказ в МС обновлён, но списание сроков не прошло —
                             // повторная отправка невозможна; показать и вернуть
                             submitStatus.textContent = 'Заказ отправлен в МС. ' + warn;
-                            setTimeout(function () { location.href = '/ms/orders/pick'; }, 5000);
-                            return;
                         }
-                        location.href = '/ms/orders/pick';
+                        // Заказ принят МС: открываем диалог «Сообщение к подбору» —
+                        // в чат уйдёт только то, что нажали (или ничего).
+                        openPickedDialog(warn);
                         return;
                     }
                     // 400/502/500: http.Error отдаёт текст ошибки plain/text —
@@ -1689,6 +1708,97 @@ html.day .mark--done { color: #1A7F37; }
             if (manualCancelBtn) { manualCancelBtn.addEventListener('click', closeManual); }
 
             submitBtn.addEventListener('click', doSubmit);
+
+            // ---- Сообщение к подбору ----
+            // После того как МС принял подбор, открывается диалог: кнопки шлют
+            // в общий чат «{номер} +», «{номер} + {текст}» или «{номер}:
+            // зарезервирована сопутка». «Отправить с сообщением» горит только
+            // при непустом тексте; «Закрыть» уходит на поиск заказов молча.
+            var pickedOverlay = document.getElementById('picked-overlay');
+            var pickedText = document.getElementById('picked-text');
+            var pickedErrBox = document.getElementById('picked-error');
+            var pickedWarnBox = document.getElementById('picked-warn');
+            var pickedPlusBtn = document.getElementById('picked-plus');
+            var pickedTextBtn = document.getElementById('picked-with-text');
+            var pickedSoputkaBtn = document.getElementById('picked-soputka');
+            var pickedCloseBtn = document.getElementById('picked-close');
+            var pickedBusy = false;
+
+            function pickedTextVal() {
+                return pickedText ? pickedText.value.replace(/^\s+|\s+$/g, '') : '';
+            }
+
+            function pickedButtonsState() {
+                if (!pickedPlusBtn) { return; }
+                pickedPlusBtn.disabled = pickedBusy;
+                pickedTextBtn.disabled = pickedBusy || pickedTextVal() === '';
+                pickedSoputkaBtn.disabled = pickedBusy;
+                pickedCloseBtn.disabled = pickedBusy;
+            }
+
+            function openPickedDialog(warn) {
+                if (!pickedOverlay) { location.href = '/ms/orders/pick'; return; }
+                pickedErrBox.style.display = 'none';
+                if (warn) {
+                    pickedWarnBox.textContent = warn;
+                    pickedWarnBox.style.display = '';
+                } else {
+                    pickedWarnBox.style.display = 'none';
+                }
+                pickedOverlay.className = 'overlay';
+                pickedButtonsState();
+                if (pickedText) { pickedText.focus(); }
+            }
+
+            function pickedSend(kind) {
+                if (pickedBusy) { return; }
+                pickedBusy = true;
+                pickedButtonsState();
+                pickedErrBox.style.display = 'none';
+                var body = { kind: kind };
+                if (kind === 'text') { body.text = pickedTextVal(); }
+
+                var xhr = new XMLHttpRequest();
+                xhr.open('POST', '/ms/orders/' + orderId + '/picked-message', true);
+                xhr.setRequestHeader('Content-Type', 'application/json');
+                xhr.timeout = 30000;
+                xhr.onreadystatechange = function () {
+                    if (xhr.readyState !== 4) { return; }
+                    if (xhr.status === 200) {
+                        location.href = '/ms/orders/pick';
+                        return;
+                    }
+                    pickedBusy = false;
+                    pickedButtonsState();
+                    pickedErrBox.textContent = xhr.responseText || 'Не удалось отправить сообщение';
+                    pickedErrBox.style.display = '';
+                };
+                xhr.onerror = function () {
+                    pickedBusy = false;
+                    pickedButtonsState();
+                    pickedErrBox.textContent = 'Сервер недоступен — попробуйте ещё раз';
+                    pickedErrBox.style.display = '';
+                };
+                xhr.ontimeout = function () {
+                    pickedBusy = false;
+                    pickedButtonsState();
+                    pickedErrBox.textContent = 'Сервер не ответил вовремя — попробуйте ещё раз';
+                    pickedErrBox.style.display = '';
+                };
+                xhr.send(JSON.stringify(body));
+            }
+
+            if (pickedOverlay) {
+                pickedText.addEventListener('input', pickedButtonsState);
+                pickedText.addEventListener('keyup', pickedButtonsState);
+                pickedPlusBtn.addEventListener('click', function () { pickedSend('plus'); });
+                pickedTextBtn.addEventListener('click', function () { pickedSend('text'); });
+                pickedSoputkaBtn.addEventListener('click', function () { pickedSend('soputka'); });
+                pickedCloseBtn.addEventListener('click', function () {
+                    if (pickedBusy) { return; }
+                    location.href = '/ms/orders/pick';
+                });
+            }
 
             // Окно «Возврат в сроки» и стартовое состояние кнопки отправки:
             // без переподбора отправка работает как раньше.
